@@ -18,6 +18,7 @@ EXTRA_PARAMS_JSON="{}"
 DOWNLOAD_DIR=""
 ARTIFACT_PREFIX=""
 WAIT_FOR_COMPLETION="true"
+PRINT_PAYLOAD_ONLY="false"
 POLL_SECONDS=15
 TIMEOUT_SECONDS=3600
 
@@ -34,6 +35,7 @@ while [ "$#" -gt 0 ]; do
     --download-artifacts) DOWNLOAD_DIR="$2"; shift 2 ;;
     --artifact-prefix) ARTIFACT_PREFIX="$2"; shift 2 ;;
     --no-wait) WAIT_FOR_COMPLETION="false"; shift ;;
+    --print-payload) PRINT_PAYLOAD_ONLY="true"; shift ;;
     --poll-seconds) POLL_SECONDS="$2"; shift 2 ;;
     --timeout-seconds) TIMEOUT_SECONDS="$2"; shift 2 ;;
     -h|--help)
@@ -72,6 +74,9 @@ PROJECT_SLUG="gh/${REPO}"
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "${TMP_DIR}"' EXIT
 
+EXTRA_JSON="${EXTRA_PARAMS_JSON:-}"
+[ -z "$EXTRA_JSON" ] && EXTRA_JSON='{}'
+
 PAYLOAD="$(jq -cn \
   --arg branch "$BRANCH" \
   --arg tag "$GIT_TAG" \
@@ -79,7 +84,7 @@ PAYLOAD="$(jq -cn \
   --arg rtag "$RELEASE_TAG" \
   --argjson pub "$SHOULD_PUBLISH" \
   --argjson uns "$IOS_UNSIGNED" \
-  --argjson extra "${EXTRA_PARAMS_JSON:-{}}" '
+  --argjson extra "$EXTRA_JSON" '
   (if $tag != "" then {tag: $tag} else {branch: $branch} end)
   + {
       parameters: (
@@ -92,6 +97,11 @@ PAYLOAD="$(jq -cn \
       )
     }
 ')"
+
+if [ "$PRINT_PAYLOAD_ONLY" = "true" ]; then
+  printf '%s\n' "$PAYLOAD"
+  exit 0
+fi
 
 TRIG_OUT="${TMP_DIR}/trigger.json"
 HTTP_CODE="$(cci_api_request "$TOKEN" POST "${CIRCLECI_API_BASE}/project/${PROJECT_SLUG}/pipeline" "$PAYLOAD" "$TRIG_OUT" 12)"

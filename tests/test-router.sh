@@ -170,4 +170,11 @@ assert_case "pluggable provider plugin: custom hetzner.sh picked first" \
   CI_POLICY_FILE="$PLUGIN_POLICY" CI_EXTRA_PROVIDERS_DIR="$EXTRA_DIR" \
   CI_TEST_QUOTA_REMAINING_MIN=1500 CI_TEST_PACK_JUMP_STATUS=online
 
-echo "All ${PASS_CNT} ci-router tests PASSED!"
+echo "=== 3. dispatch-circleci.sh payload construction regression tests ==="
+P1="$(CIRCLECI_TOKEN=dummy bash "${ROOT}/scripts/dispatch-circleci.sh" --repo demo/app --branch main --mode android-ci --extra-params-json '{}' --print-payload)"
+printf '%s' "$P1" | jq -e '.branch == "main" and .parameters.workflow_mode == "android-ci" and .parameters.should_publish == false' >/dev/null
+P2="$(CIRCLECI_TOKEN=dummy bash "${ROOT}/scripts/dispatch-circleci.sh" --repo demo/app --tag v1.0.0 --mode release --release-tag v1.0.0 --publish true --extra-params-json '{"custom_key":"ok"}' --print-payload)"
+printf '%s' "$P2" | jq -e '.tag == "v1.0.0" and .parameters.workflow_mode == "release" and .parameters.should_publish == true and .parameters.custom_key == "ok"' >/dev/null
+echo "  PASS dispatch-circleci.sh payload tests (empty {} and custom extra JSON)"
+
+echo "All ${PASS_CNT} ci-router tests + dispatch payload tests PASSED!"
