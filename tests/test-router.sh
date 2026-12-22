@@ -278,14 +278,15 @@ printf '%s' "$CB_P1" | jq -e '
 ' >/dev/null
 
 # Adversarial: YAML without options.logging must auto-inject CLOUD_LOGGING_ONLY
+# and MUST NOT inject unused _SHORT_SHA (which Cloud Build rejects as INVALID_ARGUMENT).
 MIN_YAML="${TMP_DIR}/minimal-cb.yaml"
 cat > "$MIN_YAML" <<'YAML'
 steps:
   - name: alpine
     args: ["echo", "hi"]
 YAML
-CB_P2="$(bash "${ROOT}/scripts/dispatch-cloudbuild.sh" --project demo-proj --config "$MIN_YAML" --print-payload)"
-printf '%s' "$CB_P2" | jq -e '.options.logging == "CLOUD_LOGGING_ONLY" and (.steps | length) == 1' >/dev/null
+CB_P2="$(GITHUB_SHA=abcdef1234567890 bash "${ROOT}/scripts/dispatch-cloudbuild.sh" --project demo-proj --config "$MIN_YAML" --print-payload)"
+printf '%s' "$CB_P2" | jq -e '.options.logging == "CLOUD_LOGGING_ONLY" and (.steps | length) == 1 and ((.substitutions // {}) | has("_SHORT_SHA") | not)' >/dev/null
 
 CB_TRIG="$(bash "${ROOT}/scripts/dispatch-cloudbuild.sh" --mode trigger --project demo-proj --trigger trig-1 --branch main --substitutions "_ENV=prod" --print-payload)"
 printf '%s' "$CB_TRIG" | jq -e '.branchName == "main" and .substitutions._ENV == "prod"' >/dev/null

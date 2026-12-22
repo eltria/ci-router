@@ -407,6 +407,7 @@ def cmd_build_payload(args: list[str]) -> int:
     obj_name = ""
     subs_raw = ""
     subs_json = ""
+    default_short_sha = ""
     machine_type = ""
     timeout_s = ""
     service_account = ""
@@ -430,6 +431,9 @@ def cmd_build_payload(args: list[str]) -> int:
         elif k == "--substitutions-json":
             subs_json = v
             i += 2
+        elif k == "--default-short-sha":
+            default_short_sha = v
+            i += 2
         elif k == "--machine-type":
             machine_type = v
             i += 2
@@ -446,6 +450,7 @@ def cmd_build_payload(args: list[str]) -> int:
         print(f"ERROR: Cloud Build config file not found: {config_path}", file=sys.stderr)
         return 1
 
+    raw_text = Path(config_path).read_text(encoding="utf-8")
     cfg = load_cloudbuild_config(Path(config_path))
     if not isinstance(cfg.get("steps"), list) or len(cfg["steps"]) == 0:
         print("ERROR: Cloud Build config must contain a non-empty 'steps' list", file=sys.stderr)
@@ -458,6 +463,11 @@ def cmd_build_payload(args: list[str]) -> int:
     if isinstance(cfg.get("substitutions"), dict):
         for sk, sv in cfg["substitutions"].items():
             subs[str(sk)] = "" if sv is None else str(sv)
+
+    # Only auto-inject _SHORT_SHA when the config actually declares or references it;
+    # Cloud Build rejects unused user substitutions unless ALLOW_LOOSE is set.
+    if default_short_sha and "_SHORT_SHA" in raw_text:
+        subs["_SHORT_SHA"] = default_short_sha
 
     if subs_json and subs_json.strip() not in ("", "{}"):
         extra = json.loads(subs_json)

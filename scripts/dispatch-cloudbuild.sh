@@ -79,14 +79,8 @@ trap 'rm -rf "${TMP_DIR}"' EXIT
 
 EXTRA_SUBS_JSON="${SUBSTITUTIONS_JSON:-}"
 [ -z "$EXTRA_SUBS_JSON" ] && EXTRA_SUBS_JSON='{}'
-
-# Auto-inject _SHORT_SHA when running in GitHub Actions if caller did not supply it
-if [ -n "${GITHUB_SHA:-}" ]; then
-  SHORT_SHA="${GITHUB_SHA:0:7}"
-  EXTRA_SUBS_JSON="$(jq -cn --argjson base "$EXTRA_SUBS_JSON" --arg sha "$SHORT_SHA" '
-    (if ($base | has("_SHORT_SHA")) then $base else ($base + {_SHORT_SHA: $sha}) end)
-  ')"
-fi
+DEFAULT_SHORT_SHA=""
+[ -n "${GITHUB_SHA:-}" ] && DEFAULT_SHORT_SHA="${GITHUB_SHA:0:7}"
 
 RUN_STAMP="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 REPO_SLUG="$(printf '%s' "${GITHUB_REPOSITORY:-local-build}" | tr '/.' '--' | tr -cd 'A-Za-z0-9_-')"
@@ -124,6 +118,7 @@ build_submit_payload() {
     --object "$OBJ_NAME"
     --substitutions-json "$EXTRA_SUBS_JSON"
   )
+  [ -n "$DEFAULT_SHORT_SHA" ] && args+=(--default-short-sha "$DEFAULT_SHORT_SHA")
   [ -n "$SUBSTITUTIONS" ] && args+=(--substitutions "$SUBSTITUTIONS")
   [ -n "$MACHINE_TYPE" ] && args+=(--machine-type "$MACHINE_TYPE")
   [ -n "$BUILD_TIMEOUT" ] && args+=(--timeout "$BUILD_TIMEOUT")
