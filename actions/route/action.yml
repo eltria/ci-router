@@ -1,0 +1,170 @@
+name: "Pluggable CI/CD Runner Router"
+description: "Routes Linux/Android, macOS/iOS, and Publish jobs across GitHub-hosted, CircleCI, and self-hosted runners using a central policy.toml"
+
+inputs:
+  runner-mode:
+    description: "Explicit override: auto | hosted | self-hosted | circleci"
+    required: false
+    default: ""
+  ci-runner-mode:
+    description: "Repository variable CI_RUNNER_MODE fallback"
+    required: false
+    default: ""
+  ci-release-backend:
+    description: "Repository variable CI_RELEASE_BACKEND fallback"
+    required: false
+    default: ""
+  policy-file:
+    description: "Optional local path to a repo-specific policy.toml override"
+    required: false
+    default: ""
+  policy-repo:
+    description: "Optional remote owner/repo hosting a shared policy.toml"
+    required: false
+    default: ""
+  policy-path:
+    description: "Path to policy.toml inside policy-repo"
+    required: false
+    default: "policy.toml"
+  policy-ref:
+    description: "Git ref in policy-repo"
+    required: false
+    default: "main"
+  github-token:
+    description: "GITHUB_TOKEN for repo metadata/fallback audit"
+    required: false
+    default: ""
+  quota-check-token:
+    description: "Token with Account Plan: Read for GitHub Billing API"
+    required: false
+    default: ""
+  runner-check-token:
+    description: "Optional token with repo/administration:read to probe self-hosted runner health"
+    required: false
+    default: ""
+  circleci-token:
+    description: "CircleCI Personal API Token for real-time monthly credits probe"
+    required: false
+    default: ""
+  quota-limit-min:
+    description: "Optional override for GitHub Actions monthly limit (minutes)"
+    required: false
+    default: ""
+  quota-reserve-linux-min:
+    description: "Optional override for GitHub Actions Linux reserve (minutes)"
+    required: false
+    default: ""
+  quota-reserve-macos-min:
+    description: "Optional override for GitHub Actions macOS reserve (minutes)"
+    required: false
+    default: ""
+  quota-other-repos-min:
+    description: "Optional legacy offset for zero-PAT fallback"
+    required: false
+    default: ""
+  circleci-limit-credits:
+    description: "Optional override for CircleCI monthly credit limit"
+    required: false
+    default: ""
+  circleci-reserve-linux-credits:
+    description: "Optional override for CircleCI Linux credit reserve"
+    required: false
+    default: ""
+  circleci-reserve-macos-credits:
+    description: "Optional override for CircleCI macOS credit reserve"
+    required: false
+    default: ""
+
+outputs:
+  policy_source:
+    description: "Resolved policy source"
+    value: ${{ steps.route.outputs.policy_source }}
+  mode_effective:
+    description: "Effective mode: hosted | self-hosted | circleci | hybrid"
+    value: ${{ steps.route.outputs.mode_effective }}
+  linux_backend:
+    description: "Selected Linux backend: github-hosted | circleci | self-hosted"
+    value: ${{ steps.route.outputs.linux_backend }}
+  macos_backend:
+    description: "Selected macOS backend: self-hosted | circleci | github-hosted"
+    value: ${{ steps.route.outputs.macos_backend }}
+  publish_backend:
+    description: "Selected Publish backend: github-hosted | self-hosted"
+    value: ${{ steps.route.outputs.publish_backend }}
+  android_backend:
+    description: "Alias for linux_backend"
+    value: ${{ steps.route.outputs.android_backend }}
+  ios_backend:
+    description: "Alias for macos_backend"
+    value: ${{ steps.route.outputs.ios_backend }}
+  full_circleci:
+    description: "true when both Linux and macOS route to CircleCI"
+    value: ${{ steps.route.outputs.full_circleci }}
+  linux_runs_on:
+    description: "JSON array for GitHub Actions runs-on (Linux)"
+    value: ${{ steps.route.outputs.linux_runs_on }}
+  macos_runs_on:
+    description: "JSON array for GitHub Actions runs-on (macOS)"
+    value: ${{ steps.route.outputs.macos_runs_on }}
+  android_runs_on:
+    description: "Alias for linux_runs_on"
+    value: ${{ steps.route.outputs.android_runs_on }}
+  ios_runs_on:
+    description: "Alias for macos_runs_on"
+    value: ${{ steps.route.outputs.ios_runs_on }}
+  publish_runs_on:
+    description: "JSON array for GitHub Actions runs-on (Publish)"
+    value: ${{ steps.route.outputs.publish_runs_on }}
+  android_is_self_hosted:
+    description: "true when linux_backend == self-hosted"
+    value: ${{ steps.route.outputs.android_is_self_hosted }}
+  ios_is_self_hosted:
+    description: "true when macos_backend == self-hosted"
+    value: ${{ steps.route.outputs.ios_is_self_hosted }}
+  pack_jump_status:
+    description: "Self-hosted macOS runner status: online | offline | unknown"
+    value: ${{ steps.route.outputs.pack_jump_status }}
+  quota_source:
+    description: "GitHub quota data source"
+    value: ${{ steps.route.outputs.quota_source }}
+  quota_used_min:
+    description: "GitHub billed Linux-equivalent minutes used this month"
+    value: ${{ steps.route.outputs.quota_used_min }}
+  quota_remaining_min:
+    description: "GitHub remaining minutes this month"
+    value: ${{ steps.route.outputs.quota_remaining_min }}
+  circleci_available:
+    description: "Whether CircleCI probe succeeded"
+    value: ${{ steps.route.outputs.circleci_available }}
+  circleci_used_credits:
+    description: "CircleCI credits used this month"
+    value: ${{ steps.route.outputs.circleci_used_credits }}
+  circleci_remaining_credits:
+    description: "CircleCI remaining credits this month"
+    value: ${{ steps.route.outputs.circleci_remaining_credits }}
+
+runs:
+  using: "composite"
+  steps:
+    - id: route
+      shell: bash
+      env:
+        RUNNER_MODE_INPUT: ${{ inputs.runner-mode }}
+        CI_RUNNER_MODE: ${{ inputs.ci-runner-mode }}
+        CI_RELEASE_BACKEND: ${{ inputs.ci-release-backend }}
+        CI_POLICY_FILE: ${{ inputs.policy-file }}
+        CI_POLICY_REPO: ${{ inputs.policy-repo }}
+        CI_POLICY_PATH: ${{ inputs.policy-path }}
+        CI_POLICY_REF: ${{ inputs.policy-ref }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        GH_QUOTA_CHECK_TOKEN: ${{ inputs.quota-check-token }}
+        GH_RUNNER_CHECK_TOKEN: ${{ inputs.runner-check-token }}
+        CIRCLECI_TOKEN: ${{ inputs.circleci-token }}
+        CI_QUOTA_LIMIT_MIN: ${{ inputs.quota-limit-min }}
+        CI_QUOTA_RESERVE_LINUX_MIN: ${{ inputs.quota-reserve-linux-min }}
+        CI_QUOTA_RESERVE_MACOS_MIN: ${{ inputs.quota-reserve-macos-min }}
+        CI_QUOTA_OTHER_REPOS_MIN: ${{ inputs.quota-other-repos-min }}
+        CI_CIRCLECI_LIMIT_CREDITS: ${{ inputs.circleci-limit-credits }}
+        CI_CIRCLECI_RESERVE_LINUX_CREDITS: ${{ inputs.circleci-reserve-linux-credits }}
+        CI_CIRCLECI_RESERVE_MACOS_CREDITS: ${{ inputs.circleci-reserve-macos-credits }}
+      run: bash "${GITHUB_ACTION_PATH}/../../scripts/route.sh"

@@ -1,0 +1,113 @@
+name: "Dispatch CircleCI Pipeline"
+description: "Triggers a CircleCI API v2 pipeline, waits for completion, and optionally downloads & verifies artifacts"
+
+inputs:
+  circleci-token:
+    description: "CircleCI Personal API Token"
+    required: true
+  repo:
+    description: "Target GitHub repository (defaults to github.repository)"
+    required: false
+    default: ""
+  branch:
+    description: "Git branch to trigger (mutually exclusive with tag)"
+    required: false
+    default: ""
+  tag:
+    description: "Git tag to trigger (mutually exclusive with branch)"
+    required: false
+    default: ""
+  mode:
+    description: "CircleCI workflow_mode parameter (e.g. ci, android-ci, ios-ci, release, android-release, ios-release)"
+    required: true
+  release-tag:
+    description: "CircleCI release_tag parameter"
+    required: false
+    default: ""
+  publish:
+    description: "CircleCI should_publish boolean (true|false)"
+    required: false
+    default: "false"
+  ios-unsigned:
+    description: "CircleCI ios_unsigned boolean (true|false)"
+    required: false
+    default: "false"
+  extra-params-json:
+    description: "Optional JSON object merged into CircleCI pipeline parameters"
+    required: false
+    default: "{}"
+  download-artifacts:
+    description: "Optional local directory to download CircleCI artifacts into and verify SHA256SUMS"
+    required: false
+    default: ""
+  artifact-prefix:
+    description: "Optional artifact path prefix filter (e.g. android-release/)"
+    required: false
+    default: ""
+  poll-seconds:
+    description: "Polling interval in seconds"
+    required: false
+    default: "15"
+  timeout-seconds:
+    description: "Maximum wait duration in seconds"
+    required: false
+    default: "3600"
+
+outputs:
+  pipeline_id:
+    description: "Triggered CircleCI pipeline UUID"
+    value: ${{ steps.dispatch.outputs.pipeline_id }}
+  pipeline_number:
+    description: "Triggered CircleCI pipeline number"
+    value: ${{ steps.dispatch.outputs.pipeline_number }}
+  pipeline_url:
+    description: "CircleCI web UI URL for the pipeline"
+    value: ${{ steps.dispatch.outputs.pipeline_url }}
+
+runs:
+  using: "composite"
+  steps:
+    - id: dispatch
+      shell: bash
+      env:
+        CIRCLECI_TOKEN: ${{ inputs.circleci-token }}
+        INPUT_REPO: ${{ inputs.repo || github.repository }}
+        INPUT_BRANCH: ${{ inputs.branch }}
+        INPUT_TAG: ${{ inputs.tag }}
+        INPUT_MODE: ${{ inputs.mode }}
+        INPUT_RELEASE_TAG: ${{ inputs.release-tag }}
+        INPUT_PUBLISH: ${{ inputs.publish }}
+        INPUT_IOS_UNSIGNED: ${{ inputs.ios-unsigned }}
+        INPUT_EXTRA_PARAMS: ${{ inputs.extra-params-json }}
+        INPUT_DOWNLOAD_DIR: ${{ inputs.download-artifacts }}
+        INPUT_ARTIFACT_PREFIX: ${{ inputs.artifact-prefix }}
+        INPUT_POLL_SECONDS: ${{ inputs.poll-seconds }}
+        INPUT_TIMEOUT_SECONDS: ${{ inputs.timeout-seconds }}
+      run: |
+        set -euo pipefail
+        ARGS=(
+          --repo "${INPUT_REPO}"
+          --mode "${INPUT_MODE}"
+          --release-tag "${INPUT_RELEASE_TAG}"
+          --publish "${INPUT_PUBLISH}"
+          --ios-unsigned "${INPUT_IOS_UNSIGNED}"
+          --extra-params-json "${INPUT_EXTRA_PARAMS}"
+          --poll-seconds "${INPUT_POLL_SECONDS}"
+          --timeout-seconds "${INPUT_TIMEOUT_SECONDS}"
+        )
+        if [ -n "${INPUT_TAG}" ]; then
+          ARGS+=(--tag "${INPUT_TAG}")
+        elif [ -n "${INPUT_BRANCH}" ]; then
+          ARGS+=(--branch "${INPUT_BRANCH}")
+        elif [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
+          ARGS+=(--tag "${GITHUB_REF_NAME}")
+        else
+          ARGS+=(--branch "${GITHUB_HEAD_REF:-${GITHUB_REF_NAME:-main}}")
+        fi
+        if [ -n "${INPUT_DOWNLOAD_DIR}" ]; then
+          ARGS+=(--download-artifacts "${INPUT_DOWNLOAD_DIR}")
+        fi
+        if [ -n "${INPUT_ARTIFACT_PREFIX}" ]; then
+          ARGS+=(--artifact-prefix "${INPUT_ARTIFACT_PREFIX}")
+        fi
+        bash "${GITHUB_ACTION_PATH}/../../scripts/dispatch-circleci.sh" "${ARGS[@]}"
