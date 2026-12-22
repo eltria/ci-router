@@ -1,9 +1,9 @@
 name: "Pluggable CI/CD Runner Router"
-description: "Routes Linux/Android, macOS/iOS, and Publish jobs across GitHub-hosted, CircleCI, and self-hosted runners using a central policy.toml"
+description: "Routes Linux/Android, macOS/iOS, Rust, and Publish jobs across GitHub-hosted, Google Cloud Build, CircleCI, and self-hosted runners using a central policy.toml"
 
 inputs:
   runner-mode:
-    description: "Explicit override: auto | hosted | self-hosted | circleci"
+    description: "Explicit override: auto | hosted | self-hosted | circleci | cloudbuild"
     required: false
     default: ""
   ci-runner-mode:
@@ -46,6 +46,30 @@ inputs:
     description: "CircleCI Personal API Token for real-time monthly credits probe"
     required: false
     default: ""
+  gcp-project-id:
+    description: "Optional GCP project ID to enable Google Cloud Build quota probing"
+    required: false
+    default: ""
+  gcp-region:
+    description: "Optional GCP Cloud Build region (defaults to policy.toml default_region)"
+    required: false
+    default: ""
+  gcp-access-token:
+    description: "Optional short-lived GCP OAuth2 access token (e.g. from google-github-actions/auth WIF OIDC)"
+    required: false
+    default: ""
+  gcp-sa-key:
+    description: "Optional GCP Service Account JSON key (used when gcp-access-token is not provided)"
+    required: false
+    default: ""
+  cloudbuild-limit-min:
+    description: "Optional override for Cloud Build monthly free-tier limit (minutes)"
+    required: false
+    default: ""
+  cloudbuild-reserve-linux-min:
+    description: "Optional override for Cloud Build Linux minute reserve"
+    required: false
+    default: ""
   quota-limit-min:
     description: "Optional override for GitHub Actions monthly limit (minutes)"
     required: false
@@ -83,7 +107,7 @@ outputs:
     description: "Effective mode: hosted | self-hosted | circleci | hybrid"
     value: ${{ steps.route.outputs.mode_effective }}
   linux_backend:
-    description: "Selected Linux backend: github-hosted | circleci | self-hosted"
+    description: "Selected Linux backend: github-hosted | cloudbuild | circleci | self-hosted"
     value: ${{ steps.route.outputs.linux_backend }}
   macos_backend:
     description: "Selected macOS backend: self-hosted | circleci | github-hosted"
@@ -142,6 +166,18 @@ outputs:
   quota_remaining_min:
     description: "GitHub remaining minutes this month"
     value: ${{ steps.route.outputs.quota_remaining_min }}
+  cloudbuild_available:
+    description: "Whether Google Cloud Build probe succeeded"
+    value: ${{ steps.route.outputs.cloudbuild_available }}
+  cloudbuild_used_min:
+    description: "Google Cloud Build billed minutes used this month"
+    value: ${{ steps.route.outputs.cloudbuild_used_min }}
+  cloudbuild_limit_min:
+    description: "Google Cloud Build monthly minute limit"
+    value: ${{ steps.route.outputs.cloudbuild_limit_min }}
+  cloudbuild_remaining_min:
+    description: "Google Cloud Build remaining minutes this month"
+    value: ${{ steps.route.outputs.cloudbuild_remaining_min }}
   circleci_available:
     description: "Whether CircleCI probe succeeded"
     value: ${{ steps.route.outputs.circleci_available }}
@@ -169,6 +205,12 @@ runs:
         GH_QUOTA_CHECK_TOKEN: ${{ inputs.quota-check-token }}
         GH_RUNNER_CHECK_TOKEN: ${{ inputs.runner-check-token }}
         CIRCLECI_TOKEN: ${{ inputs.circleci-token }}
+        GCP_PROJECT_ID: ${{ inputs.gcp-project-id }}
+        GCP_REGION: ${{ inputs.gcp-region }}
+        GCP_ACCESS_TOKEN: ${{ inputs.gcp-access-token }}
+        GCP_SA_KEY_JSON: ${{ inputs.gcp-sa-key }}
+        CI_CLOUDBUILD_LIMIT_MIN: ${{ inputs.cloudbuild-limit-min }}
+        CI_CLOUDBUILD_RESERVE_LINUX_MIN: ${{ inputs.cloudbuild-reserve-linux-min }}
         CI_QUOTA_LIMIT_MIN: ${{ inputs.quota-limit-min }}
         CI_QUOTA_RESERVE_LINUX_MIN: ${{ inputs.quota-reserve-linux-min }}
         CI_QUOTA_RESERVE_MACOS_MIN: ${{ inputs.quota-reserve-macos-min }}

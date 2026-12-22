@@ -89,7 +89,7 @@ def main() -> int:
         return 1
     data = load_toml(path)
 
-    linux_order = dig(data, "policy", "linux", "order", default=["github-hosted", "circleci", "self-hosted"])
+    linux_order = dig(data, "policy", "linux", "order", default=["github-hosted", "cloudbuild", "circleci", "self-hosted"])
     macos_order = dig(data, "policy", "macos", "order", default=["self-hosted", "circleci", "github-hosted"])
     publish_order = dig(data, "policy", "publish", "order", default=["github-hosted", "self-hosted"])
 
@@ -100,6 +100,8 @@ def main() -> int:
     self_rust = dig(data, "policy", "rust", "self_hosted_labels", default=self_macos)
     macos_health_label = dig(data, "policy", "macos", "health_check_label", default="pack-jump")
 
+    gcb_dispatcher = dig(data, "quotas", "cloudbuild", "dispatcher_labels", default=self_linux)
+    gcb_region = dig(data, "quotas", "cloudbuild", "default_region", default="asia-southeast1")
     cci_dispatcher = dig(data, "quotas", "circleci", "dispatcher_labels", default=self_linux)
     cci_workflows = dig(
         data,
@@ -119,6 +121,10 @@ def main() -> int:
         "POLICY_SELF_MACOS_JSON": json.dumps(self_macos, separators=(",", ":")),
         "POLICY_SELF_RUST_JSON": json.dumps(self_rust, separators=(",", ":")),
         "POLICY_MACOS_HEALTH_LABEL": str(macos_health_label),
+        "POLICY_GCB_DISPATCHER_JSON": json.dumps(gcb_dispatcher, separators=(",", ":")),
+        "POLICY_GCB_DEFAULT_REGION": str(gcb_region),
+        "POLICY_GCB_LIMIT_MIN": str(int(dig(data, "quotas", "cloudbuild", "monthly_limit_min", default=2500))),
+        "POLICY_GCB_RESERVE_LINUX_MIN": str(int(dig(data, "quotas", "cloudbuild", "reserve_linux_min", default=60))),
         "POLICY_CCI_DISPATCHER_JSON": json.dumps(cci_dispatcher, separators=(",", ":")),
         "POLICY_CCI_KNOWN_WORKFLOWS": " ".join(str(x) for x in cci_workflows),
         "POLICY_GH_LIMIT_MIN": str(int(dig(data, "quotas", "github", "monthly_limit_min", default=2000))),

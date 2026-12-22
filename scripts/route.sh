@@ -78,6 +78,7 @@ HOSTED_MACOS_JSON="${POLICY_HOSTED_MACOS_JSON}"
 SELF_LINUX_JSON="${POLICY_SELF_LINUX_JSON}"
 SELF_MACOS_JSON="${POLICY_SELF_MACOS_JSON}"
 SELF_RUST_JSON="${POLICY_SELF_RUST_JSON}"
+GCB_DISPATCHER_JSON="${POLICY_GCB_DISPATCHER_JSON}"
 CCI_DISPATCHER_JSON="${POLICY_CCI_DISPATCHER_JSON}"
 MACOS_HEALTH_LABEL="${POLICY_MACOS_HEALTH_LABEL}"
 
@@ -85,6 +86,8 @@ MACOS_HEALTH_LABEL="${POLICY_MACOS_HEALTH_LABEL}"
 LIMIT_MIN="$(sanitize_int "${CI_QUOTA_LIMIT_MIN:-}" "${POLICY_GH_LIMIT_MIN}")"
 RESERVE_LINUX_MIN="$(sanitize_int "${CI_QUOTA_RESERVE_LINUX_MIN:-}" "${POLICY_GH_RESERVE_LINUX_MIN}")"
 RESERVE_MACOS_MIN="$(sanitize_int "${CI_QUOTA_RESERVE_MACOS_MIN:-}" "${POLICY_GH_RESERVE_MACOS_MIN}")"
+GCB_LIMIT_MIN="$(sanitize_int "${CI_CLOUDBUILD_LIMIT_MIN:-}" "${POLICY_GCB_LIMIT_MIN}")"
+GCB_RESERVE_LINUX_MIN="$(sanitize_int "${CI_CLOUDBUILD_RESERVE_LINUX_MIN:-}" "${POLICY_GCB_RESERVE_LINUX_MIN}")"
 CCI_LIMIT_CR="$(sanitize_int "${CI_CIRCLECI_LIMIT_CREDITS:-}" "${POLICY_CCI_LIMIT_CR}")"
 CCI_RESERVE_LINUX_CR="$(sanitize_int "${CI_CIRCLECI_RESERVE_LINUX_CREDITS:-}" "${POLICY_CCI_RESERVE_LINUX_CR}")"
 CCI_RESERVE_MACOS_CR="$(sanitize_int "${CI_CIRCLECI_RESERVE_MACOS_CREDITS:-}" "${POLICY_CCI_RESERVE_MACOS_CR}")"
@@ -192,6 +195,16 @@ if [ -n "$EFFECTIVE_OVERRIDE" ]; then
       PUBLISH_RUNS_ON="${CCI_DISPATCHER_JSON}"
       DECISION_REASON="Forced CircleCI (${OVERRIDE_SOURCE})"
       ;;
+    cloudbuild)
+      # Google Cloud Build runs Linux containers only (no native macOS); keep macOS on self-hosted.
+      LINUX_BACKEND="cloudbuild"
+      MACOS_BACKEND="self-hosted"
+      PUBLISH_BACKEND="self-hosted"
+      LINUX_RUNS_ON="${GCB_DISPATCHER_JSON}"
+      MACOS_RUNS_ON="${SELF_MACOS_JSON}"
+      PUBLISH_RUNS_ON="${SELF_LINUX_JSON}"
+      DECISION_REASON="Forced Google Cloud Build for Linux (${OVERRIDE_SOURCE}; macOS stays self-hosted)"
+      ;;
     hosted)
       LINUX_BACKEND="github-hosted"
       MACOS_BACKEND="github-hosted"
@@ -217,7 +230,7 @@ else
   IFS=$'\t' read -r MACOS_BACKEND MACOS_RUNS_ON < <(select_for_platform macos "${POLICY_MACOS_ORDER}" "self-hosted")
   IFS=$'\t' read -r PUBLISH_BACKEND PUBLISH_RUNS_ON < <(select_for_platform publish "${POLICY_PUBLISH_ORDER}" "self-hosted")
 
-  DECISION_REASON="Auto [${POLICY_SOURCE}] (gha=${GH_QUOTA_SOURCE}: ${GH_QUOTA_USED_MIN}/${LIMIT_MIN}m${GH_QUOTA_DETAIL}, rem=${GH_QUOTA_REMAINING_MIN}m; circleci=${CCI_SOURCE}: ${CCI_USED_CR}/${CCI_LIMIT_CR}cr, rem=${CCI_REMAINING_CR}cr; ${MACOS_HEALTH_LABEL}=${SELF_MACOS_STATUS}; public=${GH_REPO_IS_PUBLIC})"
+  DECISION_REASON="Auto [${POLICY_SOURCE}] (gha=${GH_QUOTA_SOURCE}: ${GH_QUOTA_USED_MIN}/${LIMIT_MIN}m${GH_QUOTA_DETAIL}, rem=${GH_QUOTA_REMAINING_MIN}m; cloudbuild=${GCB_SOURCE}: ${GCB_USED_MIN}/${GCB_LIMIT_MIN}m, rem=${GCB_REMAINING_MIN}m; circleci=${CCI_SOURCE}: ${CCI_USED_CR}/${CCI_LIMIT_CR}cr, rem=${CCI_REMAINING_CR}cr; ${MACOS_HEALTH_LABEL}=${SELF_MACOS_STATUS}; public=${GH_REPO_IS_PUBLIC})"
 fi
 
 ANDROID_SELF="false"
@@ -255,6 +268,7 @@ echo "  macos_backend:    ${MACOS_BACKEND} (ios_backend)"
 echo "  publish_backend:  ${PUBLISH_BACKEND}"
 echo "  full_circleci:    ${FULL_CIRCLECI}"
 echo "  pack_jump_status: ${SELF_MACOS_STATUS}"
+echo "  cloudbuild_min:   ${GCB_USED_MIN}/${GCB_LIMIT_MIN} (remaining=${GCB_REMAINING_MIN}, available=${GCB_AVAILABLE})"
 echo "  circleci_credits: ${CCI_USED_CR}/${CCI_LIMIT_CR} (remaining=${CCI_REMAINING_CR}, available=${CCI_AVAILABLE})"
 echo "  linux_runs_on:    ${LINUX_RUNS_ON}"
 echo "  macos_runs_on:    ${MACOS_RUNS_ON}"
@@ -276,6 +290,10 @@ if [ -n "${GITHUB_OUTPUT:-}" ]; then
     echo "ios_backend=${MACOS_BACKEND}"
     echo "full_circleci=${FULL_CIRCLECI}"
     echo "pack_jump_status=${SELF_MACOS_STATUS}"
+    echo "cloudbuild_available=${GCB_AVAILABLE}"
+    echo "cloudbuild_used_min=${GCB_USED_MIN}"
+    echo "cloudbuild_limit_min=${GCB_LIMIT_MIN}"
+    echo "cloudbuild_remaining_min=${GCB_REMAINING_MIN}"
     echo "circleci_available=${CCI_AVAILABLE}"
     echo "circleci_used_credits=${CCI_USED_CR}"
     echo "circleci_limit_credits=${CCI_LIMIT_CR}"
@@ -295,6 +313,7 @@ fi
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   linux_desc="${LINUX_RUNS_ON}"
   [ "$LINUX_BACKEND" = "circleci" ] && linux_desc="CircleCI Linux Docker"
+  [ "$LINUX_BACKEND" = "cloudbuild" ] && linux_desc="Google Cloud Build (${GCP_REGION:-${POLICY_GCB_DEFAULT_REGION:-asia-southeast1}})"
   macos_desc="${MACOS_RUNS_ON}"
   [ "$MACOS_BACKEND" = "circleci" ] && macos_desc="CircleCI macOS (m4pro.medium)"
   {
@@ -302,7 +321,7 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     echo ""
     echo "- **Policy**: \`${POLICY_SOURCE}\`"
     echo "- **Orders**: Linux \`[${POLICY_LINUX_ORDER}]\` · macOS \`[${POLICY_MACOS_ORDER}]\`"
-    echo "- **Quotas**: GHA \`${GH_QUOTA_USED_MIN}/${LIMIT_MIN}m\` (rem \`${GH_QUOTA_REMAINING_MIN}m\`) · CircleCI \`${CCI_USED_CR}/${CCI_LIMIT_CR}cr\` (rem \`${CCI_REMAINING_CR}cr\`) · \`${MACOS_HEALTH_LABEL}\`: \`${SELF_MACOS_STATUS}\`"
+    echo "- **Quotas**: GHA \`${GH_QUOTA_USED_MIN}/${LIMIT_MIN}m\` (rem \`${GH_QUOTA_REMAINING_MIN}m\`) · Cloud Build \`${GCB_USED_MIN}/${GCB_LIMIT_MIN}m\` (rem \`${GCB_REMAINING_MIN}m\`) · CircleCI \`${CCI_USED_CR}/${CCI_LIMIT_CR}cr\` (rem \`${CCI_REMAINING_CR}cr\`) · \`${MACOS_HEALTH_LABEL}\`: \`${SELF_MACOS_STATUS}\`"
     echo ""
     echo "| Platform | Selected Backend | Target |"
     echo "|---|---|---|"

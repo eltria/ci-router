@@ -3,7 +3,9 @@
 
 [policy.linux]
 # Priority order walked top-to-bottom; first healthy provider with quota headroom wins.
-order = ["github-hosted", "circleci", "self-hosted"]
+# Cloud Build (2,500 free min/month on e2-medium) sits ahead of CircleCI to preserve
+# CircleCI credits for macOS failover and heavy builds, while skipping cleanly when unset.
+order = ["github-hosted", "cloudbuild", "circleci", "self-hosted"]
 hosted_labels = ["ubuntu-latest"]
 self_hosted_labels = ["self-hosted", "linux", "x64", "orange-sg"]
 
@@ -27,6 +29,14 @@ self_hosted_labels = ["self-hosted", "macOS", "ARM64", "pack-jump"]
 monthly_limit_min = 2000
 reserve_linux_min = 40
 reserve_macos_min = 200
+
+[quotas.cloudbuild]
+# Google Cloud Build free tier: 2,500 build-minutes/month on default e2-medium Linux workers.
+monthly_limit_min = 2500
+reserve_linux_min = 60
+default_region = "asia-southeast1"
+# Runner labels for the lightweight GHA dispatcher job that submits/watches Cloud Build ($0).
+dispatcher_labels = ["self-hosted", "linux", "x64", "orange-sg"]
 
 [quotas.circleci]
 monthly_limit_credits = 30000

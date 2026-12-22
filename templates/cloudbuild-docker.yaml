@@ -1,0 +1,54 @@
+# Reference Google Cloud Build template (Artifact Registry + GHCR dual-push).
+# Compatible with both Way A (2nd-gen GitHub trigger) and Way B (`dispatch-cloudbuild@v1` / `gcloud builds submit`).
+# Note: Google Cloud Build runs Linux containers only (no native macOS/Xcode).
+substitutions:
+  _REGION: asia-southeast1
+  _AR_REPO: apps
+  _IMAGE_NAME: my-app
+  _GHCR_OWNER: your-github-owner # lowercase
+  _SHORT_SHA: latest
+
+steps:
+  # 1. Build image with both Artifact Registry and GHCR tags
+  - id: build
+    name: gcr.io/cloud-builders/docker
+    args:
+      - build
+      - -t
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_IMAGE_NAME}:${_SHORT_SHA}
+      - -t
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_IMAGE_NAME}:latest
+      - -t
+      - ghcr.io/${_GHCR_OWNER}/${_IMAGE_NAME}:${_SHORT_SHA}
+      - -t
+      - ghcr.io/${_GHCR_OWNER}/${_IMAGE_NAME}:latest
+      - .
+
+  # 2. Push to GCP Artifact Registry (authenticated automatically via Compute/Build SA)
+  - id: push-ar
+    name: gcr.io/cloud-builders/docker
+    args:
+      - push
+      - --all-tags
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_IMAGE_NAME}
+
+  # 3. Push to GHCR using Secret Manager secret `github-pat` (write:packages; add contents:write for Releases)
+  - id: push-ghcr
+    name: gcr.io/cloud-builders/docker
+    entrypoint: bash
+    secretEnv: ["GH_TOKEN"]
+    args:
+      - -c
+      - |
+        set -euo pipefail
+        echo "$$GH_TOKEN" | docker login ghcr.io -u "${_GHCR_OWNER}" --password-stdin
+        docker push --all-tags "ghcr.io/${_GHCR_OWNER}/${_IMAGE_NAME}"
+
+availableSecrets:
+  secretManager:
+    - versionName: projects/$PROJECT_ID/secrets/github-pat/versions/latest
+      env: GH_TOKEN
+
+options:
+  # Required when using default Compute SA without an explicit logsBucket
+  logging: CLOUD_LOGGING_ONLY

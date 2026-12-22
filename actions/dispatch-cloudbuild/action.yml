@@ -1,0 +1,135 @@
+name: "Dispatch Google Cloud Build"
+description: "Submits a regional Google Cloud Build job (source upload or 2nd-gen trigger), watches completion, and writes status summary with zero gcloud dependency"
+
+inputs:
+  project:
+    description: "GCP Project ID"
+    required: true
+  region:
+    description: "GCP Cloud Build region (e.g. asia-southeast1)"
+    required: false
+    default: "asia-southeast1"
+  mode:
+    description: "Dispatch mode: submit (Way B, tarball upload, no repo binding) | trigger (Way A, 2nd-gen trigger)"
+    required: false
+    default: "submit"
+  config:
+    description: "Path to cloudbuild.yaml or cloudbuild.json (used in submit mode)"
+    required: false
+    default: "cloudbuild.yaml"
+  source-dir:
+    description: "Directory to package and upload in submit mode"
+    required: false
+    default: "."
+  staging-bucket:
+    description: "GCS bucket for source tarballs (defaults to <project>_cloudbuild)"
+    required: false
+    default: ""
+  trigger:
+    description: "Cloud Build trigger ID or name (used in trigger mode)"
+    required: false
+    default: ""
+  branch:
+    description: "Branch name (used in trigger mode)"
+    required: false
+    default: ""
+  tag:
+    description: "Tag name (used in trigger mode)"
+    required: false
+    default: ""
+  substitutions:
+    description: "Comma-separated KEY=VAL substitutions (e.g. _IMAGE_NAME=app,_GHCR_OWNER=org)"
+    required: false
+    default: ""
+  substitutions-json:
+    description: "Optional JSON object of Cloud Build substitutions"
+    required: false
+    default: "{}"
+  machine-type:
+    description: "Optional Cloud Build machineType (leave empty for free-tier e2-medium default)"
+    required: false
+    default: ""
+  build-timeout:
+    description: "Optional build timeout (e.g. 1200s)"
+    required: false
+    default: ""
+  service-account:
+    description: "Optional custom Cloud Build service account resource name"
+    required: false
+    default: ""
+  gcp-access-token:
+    description: "Short-lived GCP OAuth2 access token (e.g. from google-github-actions/auth WIF OIDC)"
+    required: false
+    default: ""
+  gcp-sa-key:
+    description: "Optional GCP Service Account JSON key (used when gcp-access-token is omitted)"
+    required: false
+    default: ""
+  poll-seconds:
+    description: "Polling interval in seconds"
+    required: false
+    default: "10"
+  timeout-seconds:
+    description: "Maximum wait duration in seconds"
+    required: false
+    default: "3600"
+
+outputs:
+  build_id:
+    description: "Submitted Cloud Build UUID"
+    value: ${{ steps.dispatch.outputs.build_id }}
+  build_url:
+    description: "Google Cloud Console build URL"
+    value: ${{ steps.dispatch.outputs.build_url }}
+  log_url:
+    description: "Cloud Build log URL"
+    value: ${{ steps.dispatch.outputs.log_url }}
+  build_status:
+    description: "Terminal build status (SUCCESS, FAILURE, TIMEOUT, etc.)"
+    value: ${{ steps.dispatch.outputs.build_status }}
+
+runs:
+  using: "composite"
+  steps:
+    - id: dispatch
+      shell: bash
+      env:
+        GCP_PROJECT_ID: ${{ inputs.project }}
+        GCP_REGION: ${{ inputs.region }}
+        GCP_ACCESS_TOKEN: ${{ inputs.gcp-access-token }}
+        GCP_SA_KEY_JSON: ${{ inputs.gcp-sa-key }}
+        INPUT_MODE: ${{ inputs.mode }}
+        INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_SOURCE_DIR: ${{ inputs.source-dir }}
+        INPUT_STAGING_BUCKET: ${{ inputs.staging-bucket }}
+        INPUT_TRIGGER: ${{ inputs.trigger }}
+        INPUT_BRANCH: ${{ inputs.branch }}
+        INPUT_TAG: ${{ inputs.tag }}
+        INPUT_SUBS: ${{ inputs.substitutions }}
+        INPUT_SUBS_JSON: ${{ inputs.substitutions-json }}
+        INPUT_MACHINE_TYPE: ${{ inputs.machine-type }}
+        INPUT_BUILD_TIMEOUT: ${{ inputs.build-timeout }}
+        INPUT_SA: ${{ inputs.service-account }}
+        INPUT_POLL_SECONDS: ${{ inputs.poll-seconds }}
+        INPUT_TIMEOUT_SECONDS: ${{ inputs.timeout-seconds }}
+      run: |
+        set -euo pipefail
+        ARGS=(
+          --mode "${INPUT_MODE}"
+          --project "${GCP_PROJECT_ID}"
+          --region "${GCP_REGION}"
+          --config "${INPUT_CONFIG}"
+          --source-dir "${INPUT_SOURCE_DIR}"
+          --substitutions-json "${INPUT_SUBS_JSON}"
+          --poll-seconds "${INPUT_POLL_SECONDS}"
+          --timeout-seconds "${INPUT_TIMEOUT_SECONDS}"
+        )
+        [ -n "${INPUT_STAGING_BUCKET}" ] && ARGS+=(--staging-bucket "${INPUT_STAGING_BUCKET}")
+        [ -n "${INPUT_TRIGGER}" ] && ARGS+=(--trigger "${INPUT_TRIGGER}")
+        [ -n "${INPUT_BRANCH}" ] && ARGS+=(--branch "${INPUT_BRANCH}")
+        [ -n "${INPUT_TAG}" ] && ARGS+=(--tag "${INPUT_TAG}")
+        [ -n "${INPUT_SUBS}" ] && ARGS+=(--substitutions "${INPUT_SUBS}")
+        [ -n "${INPUT_MACHINE_TYPE}" ] && ARGS+=(--machine-type "${INPUT_MACHINE_TYPE}")
+        [ -n "${INPUT_BUILD_TIMEOUT}" ] && ARGS+=(--build-timeout "${INPUT_BUILD_TIMEOUT}")
+        [ -n "${INPUT_SA}" ] && ARGS+=(--service-account "${INPUT_SA}")
+        bash "${GITHUB_ACTION_PATH}/../../scripts/dispatch-cloudbuild.sh" "${ARGS[@]}"
