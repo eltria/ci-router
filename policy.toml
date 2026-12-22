@@ -18,6 +18,11 @@ health_check_label = "pack-jump"
 # Lightweight publish/release jobs stay on GitHub Actions (preserves native OIDC); never billed to CircleCI.
 order = ["github-hosted", "self-hosted"]
 
+[policy.rust]
+# Rust jobs needing a C toolchain/linker (e.g. `ring`) cannot compile on minimal orange-sg;
+# use hosted Linux when Linux runs on GitHub-hosted, else self-hosted macOS (Xcode clang).
+self_hosted_labels = ["self-hosted", "macOS", "ARM64", "pack-jump"]
+
 [quotas.github]
 monthly_limit_min = 2000
 reserve_linux_min = 40

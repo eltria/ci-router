@@ -170,7 +170,27 @@ assert_case "pluggable provider plugin: custom hetzner.sh picked first" \
   CI_POLICY_FILE="$PLUGIN_POLICY" CI_EXTRA_PROVIDERS_DIR="$EXTRA_DIR" \
   CI_TEST_QUOTA_REMAINING_MIN=1500 CI_TEST_PACK_JUMP_STATUS=online
 
-echo "=== 3. dispatch-circleci.sh payload construction regression tests ==="
+echo "=== 3. rust_runs_on & compatibility output tests ==="
+OUT_RUST_HOSTED="${TMP_DIR}/out_rust_hosted.txt"
+env -i PATH="$PATH" HOME="$HOME" GITHUB_OUTPUT="$OUT_RUST_HOSTED" GITHUB_REPOSITORY="demo/app" GITHUB_REPOSITORY_OWNER="demo" \
+  CI_TEST_QUOTA_REMAINING_MIN=1500 CI_TEST_PACK_JUMP_STATUS=online bash "$ROUTE" >/dev/null 2>&1
+[ "$(grep '^rust_runs_on=' "$OUT_RUST_HOSTED" | cut -d= -f2-)" = '["ubuntu-latest"]' ]
+[ "$(grep '^linux_is_self_hosted=' "$OUT_RUST_HOSTED" | cut -d= -f2-)" = "false" ]
+[ "$(grep '^quota_limit_min=' "$OUT_RUST_HOSTED" | cut -d= -f2-)" = "2000" ]
+
+OUT_RUST_SELF="${TMP_DIR}/out_rust_self.txt"
+env -i PATH="$PATH" HOME="$HOME" GITHUB_OUTPUT="$OUT_RUST_SELF" GITHUB_REPOSITORY="demo/app" GITHUB_REPOSITORY_OWNER="demo" \
+  CI_TEST_QUOTA_REMAINING_MIN=0 CI_TEST_PACK_JUMP_STATUS=online bash "$ROUTE" >/dev/null 2>&1
+[ "$(grep '^rust_runs_on=' "$OUT_RUST_SELF" | cut -d= -f2-)" = '["self-hosted","macOS","ARM64","pack-jump"]' ]
+[ "$(grep '^linux_is_self_hosted=' "$OUT_RUST_SELF" | cut -d= -f2-)" = "true" ]
+
+OUT_RUST_OFFLINE_MAC="${TMP_DIR}/out_rust_offline_mac.txt"
+env -i PATH="$PATH" HOME="$HOME" GITHUB_OUTPUT="$OUT_RUST_OFFLINE_MAC" GITHUB_REPOSITORY="demo/app" GITHUB_REPOSITORY_OWNER="demo" \
+  CI_TEST_QUOTA_REMAINING_MIN=0 CI_TEST_PACK_JUMP_STATUS=offline RUNNER_MODE_INPUT=hosted bash "$ROUTE" >/dev/null 2>&1
+[ "$(grep '^rust_runs_on=' "$OUT_RUST_OFFLINE_MAC" | cut -d= -f2-)" = '["ubuntu-latest"]' ]
+echo "  PASS rust_runs_on, linux_is_self_hosted, and quota_limit_min compatibility tests"
+
+echo "=== 4. dispatch-circleci.sh payload construction regression tests ==="
 P1="$(CIRCLECI_TOKEN=dummy bash "${ROOT}/scripts/dispatch-circleci.sh" --repo demo/app --branch main --mode android-ci --extra-params-json '{}' --print-payload)"
 printf '%s' "$P1" | jq -e '.branch == "main" and .parameters.workflow_mode == "android-ci" and .parameters.should_publish == false' >/dev/null
 P2="$(CIRCLECI_TOKEN=dummy bash "${ROOT}/scripts/dispatch-circleci.sh" --repo demo/app --tag v1.0.0 --mode release --release-tag v1.0.0 --publish true --extra-params-json '{"custom_key":"ok"}' --print-payload)"

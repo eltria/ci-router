@@ -38,7 +38,7 @@ jobs:
           ci-runner-mode: ${{ vars.CI_RUNNER_MODE || '' }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           quota-check-token: ${{ secrets.GH_QUOTA_CHECK_TOKEN }}
-          runner-check-token: ${{ secrets.MEDIASHELF_PACKAGES_TOKEN }}
+          runner-check-token: ${{ secrets.GH_RUNNER_CHECK_TOKEN }}
           circleci-token: ${{ secrets.CIRCLECI_TOKEN }}
 ```
 

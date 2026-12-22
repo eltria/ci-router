@@ -97,6 +97,7 @@ def main() -> int:
     self_linux = dig(data, "policy", "linux", "self_hosted_labels", default=["self-hosted", "linux", "x64", "orange-sg"])
     hosted_macos = dig(data, "policy", "macos", "hosted_labels", default=["macos-15"])
     self_macos = dig(data, "policy", "macos", "self_hosted_labels", default=["self-hosted", "macOS", "ARM64", "pack-jump"])
+    self_rust = dig(data, "policy", "rust", "self_hosted_labels", default=self_macos)
     macos_health_label = dig(data, "policy", "macos", "health_check_label", default="pack-jump")
 
     cci_dispatcher = dig(data, "quotas", "circleci", "dispatcher_labels", default=self_linux)
@@ -116,6 +117,7 @@ def main() -> int:
         "POLICY_SELF_LINUX_JSON": json.dumps(self_linux, separators=(",", ":")),
         "POLICY_HOSTED_MACOS_JSON": json.dumps(hosted_macos, separators=(",", ":")),
         "POLICY_SELF_MACOS_JSON": json.dumps(self_macos, separators=(",", ":")),
+        "POLICY_SELF_RUST_JSON": json.dumps(self_rust, separators=(",", ":")),
         "POLICY_MACOS_HEALTH_LABEL": str(macos_health_label),
         "POLICY_CCI_DISPATCHER_JSON": json.dumps(cci_dispatcher, separators=(",", ":")),
         "POLICY_CCI_KNOWN_WORKFLOWS": " ".join(str(x) for x in cci_workflows),

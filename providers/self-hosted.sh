@@ -17,7 +17,7 @@ provider_probe_self_hosted() {
   local label_lc
   label_lc="$(printf '%s' "${MACOS_HEALTH_LABEL:-pack-jump}" | tr '[:upper:]' '[:lower:]')"
   local tok rfile code online_cnt
-  for tok in "${GH_RUNNER_CHECK_TOKEN:-}" "${GH_QUOTA_CHECK_TOKEN:-}" "${MEDIASHELF_PACKAGES_TOKEN:-}" "${GITHUB_TOKEN:-}"; do
+  for tok in "${GH_RUNNER_CHECK_TOKEN:-}" "${GH_QUOTA_CHECK_TOKEN:-}" "${GITHUB_TOKEN:-}"; do
     [ -n "$tok" ] || continue
     rfile="${TMP_DIR}/sh_runners.json"
     code="$(gh_api_get "$tok" "/repos/${REPO}/actions/runners?per_page=100" "$rfile")"

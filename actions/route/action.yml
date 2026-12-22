@@ -112,9 +112,15 @@ outputs:
   ios_runs_on:
     description: "Alias for macos_runs_on"
     value: ${{ steps.route.outputs.ios_runs_on }}
+  rust_runs_on:
+    description: "JSON array for GitHub Actions runs-on (Rust builds requiring C linker)"
+    value: ${{ steps.route.outputs.rust_runs_on }}
   publish_runs_on:
     description: "JSON array for GitHub Actions runs-on (Publish)"
     value: ${{ steps.route.outputs.publish_runs_on }}
+  linux_is_self_hosted:
+    description: "true when linux_backend == self-hosted"
+    value: ${{ steps.route.outputs.linux_is_self_hosted }}
   android_is_self_hosted:
     description: "true when linux_backend == self-hosted"
     value: ${{ steps.route.outputs.android_is_self_hosted }}
@@ -130,6 +136,9 @@ outputs:
   quota_used_min:
     description: "GitHub billed Linux-equivalent minutes used this month"
     value: ${{ steps.route.outputs.quota_used_min }}
+  quota_limit_min:
+    description: "GitHub monthly Actions minute limit"
+    value: ${{ steps.route.outputs.quota_limit_min }}
   quota_remaining_min:
     description: "GitHub remaining minutes this month"
     value: ${{ steps.route.outputs.quota_remaining_min }}

@@ -77,6 +77,7 @@ HOSTED_LINUX_JSON="${POLICY_HOSTED_LINUX_JSON}"
 HOSTED_MACOS_JSON="${POLICY_HOSTED_MACOS_JSON}"
 SELF_LINUX_JSON="${POLICY_SELF_LINUX_JSON}"
 SELF_MACOS_JSON="${POLICY_SELF_MACOS_JSON}"
+SELF_RUST_JSON="${POLICY_SELF_RUST_JSON}"
 CCI_DISPATCHER_JSON="${POLICY_CCI_DISPATCHER_JSON}"
 MACOS_HEALTH_LABEL="${POLICY_MACOS_HEALTH_LABEL}"
 
@@ -236,6 +237,16 @@ else
   MODE_EFFECTIVE="hybrid"
 fi
 
+# Rust jobs needing a C toolchain/linker (e.g. `ring`) use hosted Linux when available,
+# else self-hosted Rust runner (defaults to pack-jump Apple Silicon with Xcode clang).
+if [ "$LINUX_BACKEND" = "github-hosted" ]; then
+  RUST_RUNS_ON="${HOSTED_LINUX_JSON}"
+elif [ "$SELF_MACOS_STATUS" = "offline" ] && [ "$MACOS_BACKEND" = "github-hosted" ]; then
+  RUST_RUNS_ON="${HOSTED_MACOS_JSON}"
+else
+  RUST_RUNS_ON="${SELF_RUST_JSON}"
+fi
+
 echo "Runner routing decision: ${DECISION_REASON}"
 echo "  policy_source:    ${POLICY_SOURCE}"
 echo "  mode_effective:   ${MODE_EFFECTIVE}"
@@ -247,6 +258,7 @@ echo "  pack_jump_status: ${SELF_MACOS_STATUS}"
 echo "  circleci_credits: ${CCI_USED_CR}/${CCI_LIMIT_CR} (remaining=${CCI_REMAINING_CR}, available=${CCI_AVAILABLE})"
 echo "  linux_runs_on:    ${LINUX_RUNS_ON}"
 echo "  macos_runs_on:    ${MACOS_RUNS_ON}"
+echo "  rust_runs_on:     ${RUST_RUNS_ON}"
 echo "  publish_runs_on:  ${PUBLISH_RUNS_ON}"
 
 if [ -n "${GITHUB_OUTPUT:-}" ]; then
@@ -272,7 +284,9 @@ if [ -n "${GITHUB_OUTPUT:-}" ]; then
     echo "macos_runs_on=${MACOS_RUNS_ON}"
     echo "android_runs_on=${LINUX_RUNS_ON}"
     echo "ios_runs_on=${MACOS_RUNS_ON}"
+    echo "rust_runs_on=${RUST_RUNS_ON}"
     echo "publish_runs_on=${PUBLISH_RUNS_ON}"
+    echo "linux_is_self_hosted=${ANDROID_SELF}"
     echo "android_is_self_hosted=${ANDROID_SELF}"
     echo "ios_is_self_hosted=${IOS_SELF}"
   } >> "${GITHUB_OUTPUT}"
