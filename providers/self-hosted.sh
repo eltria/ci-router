@@ -40,6 +40,7 @@ provider_probe_self_hosted() {
       return 0
     fi
   done
+  return 0
 }
 
 provider_can_serve_self_hosted() {

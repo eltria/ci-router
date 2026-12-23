@@ -257,11 +257,16 @@ provider_probe_github_hosted() {
   if [ "$lockout_detected" = "1" ]; then
     GH_QUOTA_SOURCE="billing-lockout-detected"
     GH_QUOTA_REMAINING_MIN=0
-    [ "$GH_QUOTA_USED_MIN" -lt "$LIMIT_MIN" ] && GH_QUOTA_USED_MIN="$LIMIT_MIN"
+    if [ "$GH_QUOTA_USED_MIN" -lt "$LIMIT_MIN" ]; then
+      GH_QUOTA_USED_MIN="$LIMIT_MIN"
+    fi
   else
     GH_QUOTA_REMAINING_MIN=$((LIMIT_MIN - GH_QUOTA_USED_MIN))
-    [ "$GH_QUOTA_REMAINING_MIN" -lt 0 ] && GH_QUOTA_REMAINING_MIN=0
+    if [ "$GH_QUOTA_REMAINING_MIN" -lt 0 ]; then
+      GH_QUOTA_REMAINING_MIN=0
+    fi
   fi
+  return 0
 }
 
 provider_can_serve_github_hosted() {

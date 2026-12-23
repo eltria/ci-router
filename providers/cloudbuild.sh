@@ -82,8 +82,11 @@ provider_probe_cloudbuild() {
   GCB_AVAILABLE="true"
   GCB_USED_MIN="$total_min"
   GCB_REMAINING_MIN=$((GCB_LIMIT_MIN - GCB_USED_MIN))
-  [ "$GCB_REMAINING_MIN" -lt 0 ] && GCB_REMAINING_MIN=0
+  if [ "$GCB_REMAINING_MIN" -lt 0 ]; then
+    GCB_REMAINING_MIN=0
+  fi
   GCB_SOURCE="builds-api(${region})"
+  return 0
 }
 
 provider_can_serve_cloudbuild() {

@@ -120,8 +120,11 @@ provider_probe_circleci() {
   CCI_AVAILABLE="true"
   CCI_USED_CR="$total_cr"
   CCI_REMAINING_CR=$((CCI_LIMIT_CR - CCI_USED_CR))
-  [ "$CCI_REMAINING_CR" -lt 0 ] && CCI_REMAINING_CR=0
+  if [ "$CCI_REMAINING_CR" -lt 0 ]; then
+    CCI_REMAINING_CR=0
+  fi
   CCI_SOURCE="insights-realtime"
+  return 0
 }
 
 provider_can_serve_circleci() {

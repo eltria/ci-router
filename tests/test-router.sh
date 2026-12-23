@@ -236,6 +236,20 @@ assert_case "pluggable provider plugin: custom hetzner.sh picked first" \
   CI_POLICY_FILE="$PLUGIN_POLICY" CI_EXTRA_PROVIDERS_DIR="$EXTRA_DIR" \
   CI_TEST_QUOTA_REMAINING_MIN=1500 CI_TEST_PACK_JUMP_STATUS=online
 
+# Regression: live non-override probe path with positive remaining quota (must not fail under set -e)
+OUT_NO_OVERRIDE="${TMP_DIR}/out_no_override.txt"
+env -i PATH="$PATH" HOME="$HOME" \
+  GITHUB_OUTPUT="$OUT_NO_OVERRIDE" \
+  GITHUB_REPOSITORY="demo/app" \
+  GITHUB_REPOSITORY_OWNER="demo" \
+  CI_TEST_PACK_JUMP_STATUS=online \
+  bash "$ROUTE" >/dev/null 2>&1
+[ "$(grep '^linux_backend=' "$OUT_NO_OVERRIDE" | cut -d= -f2-)" = "github-hosted" ]
+[ "$(grep '^quota_source=' "$OUT_NO_OVERRIDE" | cut -d= -f2-)" = "no-token-fallback" ]
+[ "$(grep '^quota_remaining_min=' "$OUT_NO_OVERRIDE" | cut -d= -f2-)" = "2000" ]
+PASS_CNT=$((PASS_CNT + 1))
+echo "  PASS [${PASS_CNT}] non-override github-hosted probe with positive remaining quota -> linux=github-hosted"
+
 echo "=== 3. rust_runs_on & compatibility output tests ==="
 OUT_RUST_HOSTED="${TMP_DIR}/out_rust_hosted.txt"
 env -i PATH="$PATH" HOME="$HOME" GITHUB_OUTPUT="$OUT_RUST_HOSTED" GITHUB_REPOSITORY="demo/app" GITHUB_REPOSITORY_OWNER="demo" \
