@@ -3,15 +3,17 @@
 
 [policy.linux]
 # Priority order walked top-to-bottom; first healthy provider with quota headroom wins.
-# Cloud Build (2,500 free min/month on e2-medium) sits ahead of CircleCI to preserve
-# CircleCI credits for macOS failover and heavy builds, while skipping cleanly when unset.
+# Cloud Build (2,500 free min/month on e2-medium) sits ahead of CircleCI for lightweight
+# Linux builds while CircleCI 4-vCPU serves heavy Android/Linux builds cleanly when configured.
 order = ["github-hosted", "cloudbuild", "circleci", "self-hosted"]
 hosted_labels = ["ubuntu-latest"]
 self_hosted_labels = ["self-hosted", "linux", "x64", "orange-sg"]
 
 [policy.macos]
-# macOS prioritizes $0 self-hosted Apple Silicon, fails over to CircleCI M4 Pro before 10x GitHub macOS.
-order = ["self-hosted", "circleci", "github-hosted"]
+# macOS/iOS runs ONLY on $0 self-hosted Apple Silicon (pack-jump) — never CircleCI or GitHub-hosted.
+# When pack-jump is offline or unregistered, workflows inspect `pack_jump_status == 'online'`
+# to skip CI and fall back to local macOS signing/packaging.
+order = ["self-hosted"]
 hosted_labels = ["macos-15"]
 self_hosted_labels = ["self-hosted", "macOS", "ARM64", "pack-jump"]
 health_check_label = "pack-jump"
@@ -40,10 +42,11 @@ dispatcher_labels = ["self-hosted", "linux", "x64", "orange-sg"]
 
 [quotas.circleci]
 monthly_limit_credits = 30000
-# Reserve 1,500 cr for macOS emergencies before letting Linux jobs consume CircleCI credits.
+# Reserve 1,500 cr safety buffer before letting Linux jobs fall back to self-hosted.
+# macOS/iOS is never routed to CircleCI.
 reserve_linux_credits = 1500
-reserve_macos_credits = 1000
+reserve_macos_credits = 0
 # Runner labels for the lightweight GHA dispatcher job that invokes CircleCI API v2 ($0, never GHA-quota-blocked).
 dispatcher_labels = ["self-hosted", "linux", "x64", "orange-sg"]
 # Default workflow names probed via CircleCI Insights API (in addition to repo .circleci/config.yml).
-known_workflows = ["ci", "android-ci", "ios-ci", "release", "android-release", "ios-release", "build", "deploy"]
+known_workflows = ["ci", "android-ci", "release", "android-release", "build", "deploy"]

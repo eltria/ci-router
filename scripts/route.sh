@@ -187,13 +187,14 @@ if [ -n "$EFFECTIVE_OVERRIDE" ]; then
       DECISION_REASON="Forced self-hosted (${OVERRIDE_SOURCE})"
       ;;
     circleci)
+      # CircleCI serves Linux/Android builds only; macOS/iOS stays self-hosted (pack-jump) or local.
       LINUX_BACKEND="circleci"
-      MACOS_BACKEND="circleci"
+      MACOS_BACKEND="self-hosted"
       PUBLISH_BACKEND="self-hosted"
       LINUX_RUNS_ON="${CCI_DISPATCHER_JSON}"
-      MACOS_RUNS_ON="${CCI_DISPATCHER_JSON}"
-      PUBLISH_RUNS_ON="${CCI_DISPATCHER_JSON}"
-      DECISION_REASON="Forced CircleCI (${OVERRIDE_SOURCE})"
+      MACOS_RUNS_ON="${SELF_MACOS_JSON}"
+      PUBLISH_RUNS_ON="${SELF_LINUX_JSON}"
+      DECISION_REASON="Forced CircleCI for Linux (${OVERRIDE_SOURCE}; macOS stays self-hosted)"
       ;;
     cloudbuild)
       # Google Cloud Build runs Linux containers only (no native macOS); keep macOS on self-hosted.

@@ -54,7 +54,7 @@ provider_probe_circleci() {
     slugs=("gh/${REPO}")
   fi
 
-  local known_wfs="${POLICY_CCI_KNOWN_WORKFLOWS:-ci android-ci ios-ci release android-release ios-release build deploy}"
+  local known_wfs="${POLICY_CCI_KNOWN_WORKFLOWS:-ci android-ci release android-release build deploy}"
   if [ -n "${CI_CIRCLECI_WORKFLOWS:-}" ]; then
     known_wfs="${known_wfs} ${CI_CIRCLECI_WORKFLOWS}"
   fi
@@ -131,8 +131,8 @@ provider_can_serve_circleci() {
   local platform="$1"
   [ "$CCI_AVAILABLE" = "true" ] || return 1
   case "$platform" in
+    # CircleCI serves Linux/Android/Docker builds only; macOS/iOS must stay on pack-jump or local builds.
     linux) [ "$CCI_REMAINING_CR" -ge "$CCI_RESERVE_LINUX_CR" ] ;;
-    macos) [ "$CCI_REMAINING_CR" -ge "$CCI_RESERVE_MACOS_CR" ] ;;
     *)     return 1 ;;
   esac
 }

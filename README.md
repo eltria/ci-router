@@ -14,12 +14,12 @@ Change `policy.toml` (or add a new provider under `providers/*.sh`) once in this
 
 ## Default Routing Policy (`policy.toml`)
 
-- **macOS / iOS**: `self-hosted (pack-jump)` → `circleci (m4pro.medium)` → `github-hosted (macos-15)`
+- **macOS / iOS**: `self-hosted (pack-jump)` only — never routed to CircleCI or GitHub-hosted. When `pack-jump` is offline/unregistered (`pack_jump_status != 'online'`), workflows skip iOS CI and build/sign locally.
 - **Linux / Android / Docker**: `github-hosted (ubuntu-latest)` → `cloudbuild (asia-southeast1, 2,500m/mo free)` → `circleci (Linux Docker)` → `self-hosted (orange-sg)`
 - **Rust (C toolchain / `ring`)**: `ubuntu-latest` when Linux runs on GitHub-hosted, else `pack-jump` (`rust_runs_on`)
 - **Publish**: `github-hosted` → `self-hosted` (keeps native GitHub OIDC intact; never billed to Cloud Build or CircleCI)
 
-> **Note**: Google Cloud Build runs Linux containers only (no native macOS/Xcode). If `gcp-project-id` / GCP credentials are not supplied by a repository, `cloudbuild` is skipped in 0ms with zero breaking changes.
+> **Note**: Neither Google Cloud Build nor CircleCI serves macOS/iOS. If `gcp-project-id` / GCP credentials are not supplied by a repository, `cloudbuild` is skipped in 0ms with zero breaking changes.
 
 ## Usage in Business Repositories
 
