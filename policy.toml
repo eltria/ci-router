@@ -25,7 +25,9 @@ health_check_label = "pack-jump"
 
 [policy.publish]
 # Lightweight publish/release jobs stay on GitHub Actions (preserves native OIDC); never billed to CircleCI.
+# Self-hosted publish targets lightweight dispatcher slots (`orange-sg-dispatch`) so it never queues behind heavy local builds.
 order = ["github-hosted", "self-hosted"]
+self_hosted_labels = ["self-hosted", "linux", "x64", "orange-sg-dispatch"]
 
 [policy.rust]
 # Rust jobs needing a C toolchain/linker (e.g. `ring`) cannot compile on minimal orange-sg;
@@ -43,7 +45,7 @@ monthly_limit_min = 2500
 reserve_linux_min = 60
 default_region = "asia-southeast1"
 # Runner labels for the lightweight GHA dispatcher job that submits/watches Cloud Build ($0).
-dispatcher_labels = ["self-hosted", "linux", "x64", "orange-sg"]
+dispatcher_labels = ["self-hosted", "linux", "x64", "orange-sg-dispatch"]
 
 [quotas.circleci]
 monthly_limit_credits = 30000
@@ -52,6 +54,6 @@ monthly_limit_credits = 30000
 reserve_linux_credits = 1500
 reserve_macos_credits = 0
 # Runner labels for the lightweight GHA dispatcher job that invokes CircleCI API v2 ($0, never GHA-quota-blocked).
-dispatcher_labels = ["self-hosted", "linux", "x64", "orange-sg"]
+dispatcher_labels = ["self-hosted", "linux", "x64", "orange-sg-dispatch"]
 # Default workflow names probed via CircleCI Insights API (in addition to repo .circleci/config.yml).
 known_workflows = ["ci", "android-ci", "release", "android-release", "build", "deploy"]

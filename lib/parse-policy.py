@@ -95,6 +95,7 @@ def main() -> int:
 
     hosted_linux = dig(data, "policy", "linux", "hosted_labels", default=["ubuntu-latest"])
     self_linux = dig(data, "policy", "linux", "self_hosted_labels", default=["self-hosted", "linux", "x64", "orange-sg"])
+    self_publish = dig(data, "policy", "publish", "self_hosted_labels", default=self_linux)
     hosted_macos = dig(data, "policy", "macos", "hosted_labels", default=["macos-15"])
     self_macos = dig(data, "policy", "macos", "self_hosted_labels", default=["self-hosted", "macOS", "ARM64", "pack-jump"])
     self_rust = dig(data, "policy", "rust", "self_hosted_labels", default=self_macos)
@@ -117,6 +118,7 @@ def main() -> int:
         "POLICY_PUBLISH_ORDER": " ".join(str(x) for x in publish_order),
         "POLICY_HOSTED_LINUX_JSON": json.dumps(hosted_linux, separators=(",", ":")),
         "POLICY_SELF_LINUX_JSON": json.dumps(self_linux, separators=(",", ":")),
+        "POLICY_SELF_PUBLISH_JSON": json.dumps(self_publish, separators=(",", ":")),
         "POLICY_HOSTED_MACOS_JSON": json.dumps(hosted_macos, separators=(",", ":")),
         "POLICY_SELF_MACOS_JSON": json.dumps(self_macos, separators=(",", ":")),
         "POLICY_SELF_RUST_JSON": json.dumps(self_rust, separators=(",", ":")),

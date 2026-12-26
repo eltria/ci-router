@@ -20,9 +20,9 @@ This repository defines the **canonical routing order** across all workloads. An
 |---|---|---|
 | **Non-Apple Builds** (Linux, Android, Docker, Server, Web) | `github-hosted` → `circleci` → `cloudbuild` (GCP) → `self-hosted` | Walked top-to-bottom; providers without credentials on a repo skip in `0ms`. Third-party builders should produce unsigned artifacts and return them to controlled runners for signing & OIDC publish. |
 | **Apple Builds** (iOS, macOS, Xcode) | `self-hosted` (`pack-jump`) → **Local build** | **NEVER** route to CircleCI, GitHub-hosted macOS, or GCP Cloud Build. When `pack-jump` is offline or unregistered (`pack_jump_status != 'online'`), workflows MUST cleanly skip the iOS/macOS job (never queue-wait or fall back to unsigned cloud builds) and build/sign locally. |
-| **Publish / Release** (OIDC) | `github-hosted` → `self-hosted` | **NEVER** bill or dispatch to CircleCI or Cloud Build; preserves native GitHub OIDC. |
+| **Publish / Release** (OIDC) | `github-hosted` → `self-hosted` (`orange-sg-dispatch`) | **NEVER** bill or dispatch to CircleCI or Cloud Build; preserves native GitHub OIDC and uses lightweight control-plane slots so publishing never queues behind heavy local builds. |
 | **Rust (C linker / `ring`)** | `ubuntu-latest` (when Linux uses `github-hosted`), else `self-hosted` macOS (`pack-jump`) | Avoids missing C toolchain on minimal Linux self-hosted runners (`rust_runs_on`). |
-| **Router & Dispatchers** (`route`, `dispatch-*`) | `self-hosted` Linux (`orange-sg`) | Runs at `$0` and stays operational even when GitHub-hosted monthly quota hits 100%. |
+| **Router & Dispatchers** (`route`, `dispatch-*`) | `self-hosted` Linux (`orange-sg-dispatch`) | Runs at `$0` on dedicated lightweight sidecar slots (isolated from heavy `orange-sg` local fallback builds) so concurrent workflows (e.g. server Cloud Build + Android CircleCI) run in parallel without blocking each other. |
 
 ### Non-Negotiable Guardrails
 
@@ -44,7 +44,7 @@ This repository defines the **canonical routing order** across all workloads. An
 ```yaml
 jobs:
   route:
-    runs-on: ["self-hosted", "linux", "x64", "orange-sg"]
+    runs-on: ["self-hosted", "linux", "x64", "orange-sg-dispatch"]
     permissions:
       contents: read
       actions: read

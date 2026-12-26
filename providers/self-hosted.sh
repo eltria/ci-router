@@ -61,7 +61,8 @@ provider_can_serve_self_hosted() {
 provider_runs_on_self_hosted() {
   local platform="$1"
   case "$platform" in
-    macos) printf '%s' "$SELF_MACOS_JSON" ;;
-    *)     printf '%s' "$SELF_LINUX_JSON" ;;
+    macos)   printf '%s' "$SELF_MACOS_JSON" ;;
+    publish) printf '%s' "${SELF_PUBLISH_JSON:-${SELF_LINUX_JSON}}" ;;
+    *)       printf '%s' "$SELF_LINUX_JSON" ;;
   esac
 }

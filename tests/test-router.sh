@@ -284,7 +284,21 @@ OUT_RUST_OFFLINE_MAC="${TMP_DIR}/out_rust_offline_mac.txt"
 env -i PATH="$PATH" HOME="$HOME" GITHUB_OUTPUT="$OUT_RUST_OFFLINE_MAC" GITHUB_REPOSITORY="demo/app" GITHUB_REPOSITORY_OWNER="demo" \
   CI_TEST_QUOTA_REMAINING_MIN=0 CI_TEST_PACK_JUMP_STATUS=offline RUNNER_MODE_INPUT=hosted bash "$ROUTE" >/dev/null 2>&1
 [ "$(grep '^rust_runs_on=' "$OUT_RUST_OFFLINE_MAC" | cut -d= -f2-)" = '["ubuntu-latest"]' ]
-echo "  PASS rust_runs_on, linux_is_self_hosted, and quota_limit_min compatibility tests"
+
+# Control-plane vs heavy-build label isolation tests
+OUT_DISPATCH="${TMP_DIR}/out_dispatch.txt"
+env -i PATH="$PATH" HOME="$HOME" GITHUB_OUTPUT="$OUT_DISPATCH" GITHUB_REPOSITORY="demo/app" GITHUB_REPOSITORY_OWNER="demo" \
+  CI_TEST_QUOTA_REMAINING_MIN=0 CI_TEST_PACK_JUMP_STATUS=online \
+  CI_TEST_CIRCLECI_AVAILABLE=true CI_TEST_CIRCLECI_USED_CREDITS=3600 bash "$ROUTE" >/dev/null 2>&1
+[ "$(grep '^linux_runs_on=' "$OUT_DISPATCH" | cut -d= -f2-)" = '["self-hosted","linux","x64","orange-sg-dispatch"]' ]
+[ "$(grep '^publish_runs_on=' "$OUT_DISPATCH" | cut -d= -f2-)" = '["self-hosted","linux","x64","orange-sg-dispatch"]' ]
+
+OUT_HEAVY="${TMP_DIR}/out_heavy.txt"
+env -i PATH="$PATH" HOME="$HOME" GITHUB_OUTPUT="$OUT_HEAVY" GITHUB_REPOSITORY="demo/app" GITHUB_REPOSITORY_OWNER="demo" \
+  CI_TEST_QUOTA_REMAINING_MIN=0 CI_TEST_PACK_JUMP_STATUS=online bash "$ROUTE" >/dev/null 2>&1
+[ "$(grep '^linux_runs_on=' "$OUT_HEAVY" | cut -d= -f2-)" = '["self-hosted","linux","x64","orange-sg"]' ]
+[ "$(grep '^publish_runs_on=' "$OUT_HEAVY" | cut -d= -f2-)" = '["self-hosted","linux","x64","orange-sg-dispatch"]' ]
+echo "  PASS rust_runs_on, control-plane/heavy label isolation, and compatibility tests"
 
 echo "=== 4. dispatch-circleci.sh & dispatch-cloudbuild.sh payload tests ==="
 P1="$(CIRCLECI_TOKEN=dummy bash "${ROOT}/scripts/dispatch-circleci.sh" --repo demo/app --branch main --mode android-ci --extra-params-json '{}' --print-payload)"
