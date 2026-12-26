@@ -1,16 +1,21 @@
 # Central CI/CD routing policy (single source of truth across all adopting repos).
 # Edit this file and move the floating `v1` tag to switch strategy globally with zero repo edits.
+#
+# Canonical routing order (DO NOT violate):
+#   - Non-Apple (Linux / Android / Docker / Server / Web): github-hosted -> circleci -> cloudbuild (GCP) -> self-hosted
+#   - Apple (macOS / iOS): self-hosted (pack-jump) ONLY; offline/unregistered -> skip CI & build locally
+#   - Publish (OIDC): github-hosted -> self-hosted (never CircleCI or Cloud Build)
 
 [policy.linux]
 # Priority order walked top-to-bottom; first healthy provider with quota headroom wins.
-# Cloud Build (2,500 free min/month on e2-medium) sits ahead of CircleCI for lightweight
-# Linux builds while CircleCI 4-vCPU serves heavy Android/Linux builds cleanly when configured.
-order = ["github-hosted", "cloudbuild", "circleci", "self-hosted"]
+# Non-Apple workloads always follow: GitHub-hosted -> CircleCI -> GCP Cloud Build -> self-hosted.
+# Providers without credentials configured on a repo are skipped in 0ms.
+order = ["github-hosted", "circleci", "cloudbuild", "self-hosted"]
 hosted_labels = ["ubuntu-latest"]
 self_hosted_labels = ["self-hosted", "linux", "x64", "orange-sg"]
 
 [policy.macos]
-# macOS/iOS runs ONLY on $0 self-hosted Apple Silicon (pack-jump) — never CircleCI or GitHub-hosted.
+# macOS/iOS runs ONLY on $0 self-hosted Apple Silicon (pack-jump) — never CircleCI, GitHub-hosted, or Cloud Build.
 # When pack-jump is offline or unregistered, workflows inspect `pack_jump_status == 'online'`
 # to skip CI and fall back to local macOS signing/packaging.
 order = ["self-hosted"]

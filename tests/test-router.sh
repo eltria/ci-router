@@ -112,30 +112,35 @@ assert_case "hybrid (no GCB): GHA 0m + pack-jump online + CircleCI plenty" \
   "circleci" "self-hosted" "false" "self-hosted" \
   CI_TEST_QUOTA_REMAINING_MIN=0 CI_TEST_PACK_JUMP_STATUS=online CI_TEST_CIRCLECI_AVAILABLE=true CI_TEST_CIRCLECI_USED_CREDITS=3600
 
-assert_case "4-tier Cloud Build priority: GHA 0m + Cloud Build plenty beats CircleCI for Linux" \
-  "cloudbuild" "self-hosted" "false" "self-hosted" \
+assert_case "4-tier default order: GHA 0m + CircleCI plenty beats Cloud Build for Linux" \
+  "circleci" "self-hosted" "false" "self-hosted" \
   CI_TEST_QUOTA_REMAINING_MIN=0 CI_TEST_PACK_JUMP_STATUS=online \
   CI_TEST_CLOUDBUILD_AVAILABLE=true CI_TEST_CLOUDBUILD_USED_MIN=200 \
   CI_TEST_CIRCLECI_AVAILABLE=true CI_TEST_CIRCLECI_USED_CREDITS=3600
 
-assert_case "Cloud Build reserve guard: 40m left (<60m reserve) fails over Linux to CircleCI" \
-  "circleci" "self-hosted" "false" "self-hosted" \
+assert_case "CircleCI reserve guard: 1200cr left (<1500cr reserve) fails over Linux to Cloud Build" \
+  "cloudbuild" "self-hosted" "false" "self-hosted" \
+  CI_TEST_QUOTA_REMAINING_MIN=0 CI_TEST_PACK_JUMP_STATUS=online \
+  CI_TEST_CLOUDBUILD_AVAILABLE=true CI_TEST_CLOUDBUILD_USED_MIN=200 \
+  CI_TEST_CIRCLECI_AVAILABLE=true CI_TEST_CIRCLECI_USED_CREDITS=28800
+
+assert_case "Cloud Build reserve guard: CircleCI exhausted + GCB 40m left (<60m reserve) fails over Linux to self-hosted" \
+  "self-hosted" "self-hosted" "false" "self-hosted" \
   CI_TEST_QUOTA_REMAINING_MIN=0 CI_TEST_PACK_JUMP_STATUS=online \
   CI_TEST_CLOUDBUILD_AVAILABLE=true CI_TEST_CLOUDBUILD_USED_MIN=2460 \
-  CI_TEST_CIRCLECI_AVAILABLE=true CI_TEST_CIRCLECI_USED_CREDITS=3600
+  CI_TEST_CIRCLECI_AVAILABLE=true CI_TEST_CIRCLECI_USED_CREDITS=28800
 
-assert_case "Cloud Build never serves macOS and macOS stays self-hosted when pack-jump offline" \
+assert_case "No CircleCI token skips CircleCI in 0ms and routes Linux to Cloud Build; macOS stays self-hosted when pack-jump offline" \
   "cloudbuild" "self-hosted" "false" "self-hosted" \
   CI_TEST_QUOTA_REMAINING_MIN=0 CI_TEST_PACK_JUMP_STATUS=offline \
-  CI_TEST_CLOUDBUILD_AVAILABLE=true CI_TEST_CLOUDBUILD_USED_MIN=100 \
-  CI_TEST_CIRCLECI_AVAILABLE=true CI_TEST_CIRCLECI_USED_CREDITS=3600
+  CI_TEST_CLOUDBUILD_AVAILABLE=true CI_TEST_CLOUDBUILD_USED_MIN=100
 
 assert_case "Cloud Build never serves Publish: GHA 0m + GCB plenty -> Publish stays self-hosted" \
   "cloudbuild" "self-hosted" "false" "self-hosted" \
   CI_TEST_QUOTA_REMAINING_MIN=0 CI_TEST_PACK_JUMP_STATUS=online \
   CI_TEST_CLOUDBUILD_AVAILABLE=true CI_TEST_CLOUDBUILD_USED_MIN=0
 
-assert_case "reserve guard: 1200cr left -> linux->orange-sg, macos(online)->pack-jump" \
+assert_case "reserve guard (no GCB): 1200cr left -> linux->orange-sg, macos(online)->pack-jump" \
   "self-hosted" "self-hosted" "false" "self-hosted" \
   CI_TEST_QUOTA_REMAINING_MIN=0 CI_TEST_PACK_JUMP_STATUS=online CI_TEST_CIRCLECI_AVAILABLE=true CI_TEST_CIRCLECI_USED_CREDITS=28800
 
@@ -143,11 +148,13 @@ assert_case "macOS never fails over to CircleCI: pack-jump offline -> iOS stays 
   "github-hosted" "self-hosted" "false" "github-hosted" \
   CI_TEST_QUOTA_REMAINING_MIN=1500 CI_TEST_PACK_JUMP_STATUS=offline CI_TEST_CIRCLECI_AVAILABLE=true CI_TEST_CIRCLECI_USED_CREDITS=3600
 
-assert_case "GHA 0m + pack-jump offline + CircleCI plenty (no GCB): Linux=circleci, macOS stays self-hosted" \
+assert_case "GHA 0m + pack-jump offline + CircleCI plenty + GCB plenty: Linux=circleci, macOS stays self-hosted" \
   "circleci" "self-hosted" "false" "self-hosted" \
-  CI_TEST_QUOTA_REMAINING_MIN=0 CI_TEST_PACK_JUMP_STATUS=offline CI_TEST_CIRCLECI_AVAILABLE=true CI_TEST_CIRCLECI_USED_CREDITS=3600
+  CI_TEST_QUOTA_REMAINING_MIN=0 CI_TEST_PACK_JUMP_STATUS=offline \
+  CI_TEST_CLOUDBUILD_AVAILABLE=true CI_TEST_CLOUDBUILD_USED_MIN=100 \
+  CI_TEST_CIRCLECI_AVAILABLE=true CI_TEST_CIRCLECI_USED_CREDITS=3600
 
-assert_case "Linux reserve guard with pack-jump offline: 1200cr left -> Linux->orange-sg, macOS stays self-hosted" \
+assert_case "Linux reserve guard with pack-jump offline (no GCB): 1200cr left -> Linux->orange-sg, macOS stays self-hosted" \
   "self-hosted" "self-hosted" "false" "self-hosted" \
   CI_TEST_QUOTA_REMAINING_MIN=0 CI_TEST_PACK_JUMP_STATUS=offline CI_TEST_CIRCLECI_AVAILABLE=true CI_TEST_CIRCLECI_USED_CREDITS=28800
 
@@ -180,16 +187,17 @@ assert_case "explicit override: cloudbuild" "cloudbuild" "self-hosted" "false" "
 assert_case "explicit override: hosted" "github-hosted" "github-hosted" "false" "github-hosted" RUNNER_MODE_INPUT=hosted
 assert_case "explicit override: self-hosted" "self-hosted" "self-hosted" "false" "self-hosted" RUNNER_MODE_INPUT=self-hosted
 
-# Pluggability + adversarial guard test: CircleCI FIRST for Linux works, while CircleCI for macOS is hard-blocked!
+# Pluggability + adversarial guard test: custom policy swaps Cloud Build ahead of CircleCI for Linux,
+# while CircleCI & Cloud Build for macOS remain hard-blocked even if listed in policy.macos.order!
 SWAPPED_POLICY="${TMP_DIR}/swapped.toml"
 cat > "$SWAPPED_POLICY" <<'TOML'
 [policy.linux]
-order = ["circleci", "github-hosted", "self-hosted"]
+order = ["cloudbuild", "circleci", "github-hosted", "self-hosted"]
 hosted_labels = ["ubuntu-latest"]
 self_hosted_labels = ["self-hosted", "linux", "x64", "custom-vps"]
 
 [policy.macos]
-order = ["circleci", "self-hosted"]
+order = ["circleci", "cloudbuild", "self-hosted"]
 hosted_labels = ["macos-15"]
 self_hosted_labels = ["self-hosted", "macOS", "ARM64", "mac-mini-2"]
 health_check_label = "mac-mini-2"
@@ -202,16 +210,24 @@ monthly_limit_min = 2000
 reserve_linux_min = 40
 reserve_macos_min = 200
 
+[quotas.cloudbuild]
+monthly_limit_min = 2500
+reserve_linux_min = 60
+default_region = "asia-southeast1"
+dispatcher_labels = ["self-hosted", "linux", "x64", "custom-vps"]
+
 [quotas.circleci]
 monthly_limit_credits = 30000
 reserve_linux_credits = 1500
 reserve_macos_credits = 0
 TOML
 
-assert_case "pluggable policy.toml: CircleCI first for Linux, hard-blocked for macOS even when pack-jump offline" \
-  "circleci" "self-hosted" "false" "self-hosted" \
+assert_case "pluggable policy.toml: Cloud Build first for Linux, CircleCI/GCB hard-blocked for macOS even when pack-jump offline" \
+  "cloudbuild" "self-hosted" "false" "self-hosted" \
   CI_POLICY_FILE="$SWAPPED_POLICY" \
-  CI_TEST_QUOTA_REMAINING_MIN=1500 CI_TEST_PACK_JUMP_STATUS=offline CI_TEST_CIRCLECI_AVAILABLE=true CI_TEST_CIRCLECI_USED_CREDITS=3600
+  CI_TEST_QUOTA_REMAINING_MIN=1500 CI_TEST_PACK_JUMP_STATUS=offline \
+  CI_TEST_CLOUDBUILD_AVAILABLE=true CI_TEST_CLOUDBUILD_USED_MIN=100 \
+  CI_TEST_CIRCLECI_AVAILABLE=true CI_TEST_CIRCLECI_USED_CREDITS=3600
 
 # Pluggability test 2: drop in a brand-new provider plugin without editing route.sh!
 EXTRA_DIR="${TMP_DIR}/extra-providers"
