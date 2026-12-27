@@ -407,6 +407,38 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, {"name": "demo-proj_cloudbuild"})
             return self._send(404, {"error": {"code": 404}})
 
+        # Mock GitHub Actions API for budget lockout detection E2E
+        if parsed.path == "/repos/demo/app":
+            return self._send(200, {"private": True})
+        if parsed.path == "/repos/demo/app/actions/runs":
+            return self._send(200, {
+                "workflow_runs": [
+                    {"id": 9001, "status": "completed", "conclusion": "failure"}
+                ]
+            })
+        if parsed.path == "/repos/demo/app/actions/runs/9001/jobs":
+            return self._send(200, {
+                "jobs": [
+                    {
+                        "id": 9101,
+                        "status": "completed",
+                        "conclusion": "failure",
+                        "started_at": f"{month}-27T10:00:00Z",
+                        "completed_at": f"{month}-27T10:00:00Z",
+                        "labels": ["ubuntu-latest"],
+                        "steps": [],
+                    }
+                ]
+            })
+        if parsed.path == "/repos/demo/app/check-runs/9101/annotations":
+            return self._send(200, [
+                {
+                    "annotation_level": "failure",
+                    "title": "",
+                    "message": "The job was not started because an Actions budget is preventing further use.",
+                }
+            ])
+
         return self._send(404, {"error": f"unhandled GET {self.path}"})
 
     def do_POST(self):
@@ -543,4 +575,19 @@ if env -i PATH="$PATH" HOME="$HOME" NO_PROXY="127.0.0.1,localhost,::1" \
 fi
 echo "  PASS [E2E-5] Adversarial Cloud Build FAILURE propagates non-zero exit"
 
-echo "All ${PASS_CNT} routing cases + compat/payload + 5 mock-HTTP E2E tests PASSED!"
+# 5f. Regression: GitHub Actions budget lockout annotation ("Actions budget is preventing further use")
+OUT_E2E_LOCK="${TMP_DIR}/e2e_gh_budget_lockout.txt"
+env -i PATH="$PATH" HOME="$HOME" NO_PROXY="127.0.0.1,localhost,::1" \
+  GITHUB_OUTPUT="$OUT_E2E_LOCK" GITHUB_REPOSITORY="demo/app" GITHUB_REPOSITORY_OWNER="demo" \
+  GITHUB_TOKEN="mock-gh-token" GITHUB_API_URL="${MOCK_BASE}" \
+  CI_TEST_PACK_JUMP_STATUS=offline \
+  GCP_PROJECT_ID="demo-proj" GCP_REGION="asia-southeast1" GCP_SA_KEY_JSON="$SA_JSON" \
+  CLOUDBUILD_API_URL="${MOCK_BASE}/v1" \
+  bash "$ROUTE" >/dev/null 2>&1
+[ "$(grep '^quota_source=' "$OUT_E2E_LOCK" | cut -d= -f2-)" = "billing-lockout-detected" ]
+[ "$(grep '^quota_remaining_min=' "$OUT_E2E_LOCK" | cut -d= -f2-)" = "0" ]
+[ "$(grep '^linux_backend=' "$OUT_E2E_LOCK" | cut -d= -f2-)" = "cloudbuild" ]
+[ "$(grep '^publish_backend=' "$OUT_E2E_LOCK" | cut -d= -f2-)" = "self-hosted" ]
+echo "  PASS [E2E-6] GitHub 'Actions budget' lockout annotation triggers billing-lockout-detected -> cloudbuild + self-hosted"
+
+echo "All ${PASS_CNT} routing cases + compat/payload + 6 mock-HTTP E2E tests PASSED!"

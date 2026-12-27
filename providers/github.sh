@@ -73,7 +73,7 @@ _gh_audit_repo_month() {
             ann_file="${results_dir}/ann_${job_id}.json"
             acode="$(gh_api_get "$token" "/repos/${repo}/check-runs/${job_id}/annotations" "$ann_file")"
             if [ "$acode" = "200" ] && jq -e '
-              any(.[]; ((.message // "") + " " + (.title // "")) | test("spending limit|payments have failed|account.*billing|billing.*limit"; "i"))
+              any(.[]; ((.message // "") + " " + (.title // "")) | test("spending limit|actions budget|budget.*preventing|payments have failed|account.*billing|billing.*limit"; "i"))
             ' "$ann_file" >/dev/null 2>&1; then
               rlock=1
               break
