@@ -18,11 +18,11 @@ This repository defines the **canonical routing order** across all workloads. An
 
 | Workload | Canonical Priority (High → Low) | Hard Boundaries / Fallback |
 |---|---|---|
-| **Non-Apple Builds** (Linux, Android, Docker, Server, Web) | `github-hosted` → `circleci` → `cloudbuild` (GCP) → `self-hosted` | Walked top-to-bottom; providers without credentials on a repo skip in `0ms`. Third-party builders should produce unsigned artifacts and return them to controlled runners for signing & OIDC publish. |
+| **Non-Apple Builds** (Linux, Android, Docker, Server, Web) | `github-hosted` → `circleci` → `self-hosted` (`orange-linux`) | Walked top-to-bottom; providers without credentials on a repo skip in `0ms`. GCP Cloud Build is retired from default routing (kept as opt-in plugin/override only). Self-hosted builds shard across multi-region Linux runner pools (`orange-linux`) with persistent local caches & BuildKit. |
 | **Apple Builds** (iOS, macOS, Xcode) | `self-hosted` (`pack-jump`) → **Local build** | **NEVER** route to CircleCI, GitHub-hosted macOS, or GCP Cloud Build. When `pack-jump` is offline or unregistered (`pack_jump_status != 'online'`), workflows MUST cleanly skip the iOS/macOS job (never queue-wait or fall back to unsigned cloud builds) and build/sign locally. |
-| **Publish / Release** (OIDC) | `github-hosted` → `self-hosted` (`orange-sg-dispatch`) | **NEVER** bill or dispatch to CircleCI or Cloud Build; preserves native GitHub OIDC and uses lightweight control-plane slots so publishing never queues behind heavy local builds. |
+| **Publish / Release** (OIDC) | `github-hosted` → `self-hosted` (`orange-dispatch`) | **NEVER** bill or dispatch to CircleCI or Cloud Build; preserves native GitHub OIDC and uses lightweight control-plane slots so publishing never queues behind heavy local builds. |
 | **Rust (C linker / `ring`)** | `ubuntu-latest` (when Linux uses `github-hosted`), else `self-hosted` macOS (`pack-jump`) | Avoids missing C toolchain on minimal Linux self-hosted runners (`rust_runs_on`). |
-| **Router & Dispatchers** (`route`, `dispatch-*`) | `self-hosted` Linux (`orange-sg-dispatch`) | Runs at `$0` on dedicated lightweight sidecar slots (isolated from heavy `orange-sg` local fallback builds) so concurrent workflows (e.g. server Cloud Build + Android CircleCI) run in parallel without blocking each other. |
+| **Router & Dispatchers** (`route`, `dispatch-*`) | `self-hosted` Linux (`orange-dispatch`) | Runs at `$0` on dedicated lightweight sidecar slots (isolated from heavy `orange-linux` build slots) so concurrent workflows run in parallel without blocking each other. |
 
 ### Non-Negotiable Guardrails
 

@@ -112,31 +112,31 @@ assert_case "hybrid (no GCB): GHA 0m + pack-jump online + CircleCI plenty" \
   "circleci" "self-hosted" "false" "self-hosted" \
   CI_TEST_QUOTA_REMAINING_MIN=0 CI_TEST_PACK_JUMP_STATUS=online CI_TEST_CIRCLECI_AVAILABLE=true CI_TEST_CIRCLECI_USED_CREDITS=3600
 
-assert_case "4-tier default order: GHA 0m + CircleCI plenty beats Cloud Build for Linux" \
+assert_case "default order: GHA 0m + CircleCI plenty picks CircleCI (Cloud Build retired from default)" \
   "circleci" "self-hosted" "false" "self-hosted" \
   CI_TEST_QUOTA_REMAINING_MIN=0 CI_TEST_PACK_JUMP_STATUS=online \
   CI_TEST_CLOUDBUILD_AVAILABLE=true CI_TEST_CLOUDBUILD_USED_MIN=200 \
   CI_TEST_CIRCLECI_AVAILABLE=true CI_TEST_CIRCLECI_USED_CREDITS=3600
 
-assert_case "CircleCI reserve guard: 1200cr left (<1500cr reserve) fails over Linux to Cloud Build" \
-  "cloudbuild" "self-hosted" "false" "self-hosted" \
+assert_case "CircleCI reserve guard: 1200cr left (<1500cr reserve) fails over Linux directly to self-hosted (never Cloud Build)" \
+  "self-hosted" "self-hosted" "false" "self-hosted" \
   CI_TEST_QUOTA_REMAINING_MIN=0 CI_TEST_PACK_JUMP_STATUS=online \
   CI_TEST_CLOUDBUILD_AVAILABLE=true CI_TEST_CLOUDBUILD_USED_MIN=200 \
   CI_TEST_CIRCLECI_AVAILABLE=true CI_TEST_CIRCLECI_USED_CREDITS=28800
 
-assert_case "Cloud Build reserve guard: CircleCI exhausted + GCB 40m left (<60m reserve) fails over Linux to self-hosted" \
+assert_case "Cloud Build retired from default: CircleCI exhausted + GCB plenty still routes Linux to self-hosted" \
   "self-hosted" "self-hosted" "false" "self-hosted" \
   CI_TEST_QUOTA_REMAINING_MIN=0 CI_TEST_PACK_JUMP_STATUS=online \
-  CI_TEST_CLOUDBUILD_AVAILABLE=true CI_TEST_CLOUDBUILD_USED_MIN=2460 \
+  CI_TEST_CLOUDBUILD_AVAILABLE=true CI_TEST_CLOUDBUILD_USED_MIN=100 \
   CI_TEST_CIRCLECI_AVAILABLE=true CI_TEST_CIRCLECI_USED_CREDITS=28800
 
-assert_case "No CircleCI token skips CircleCI in 0ms and routes Linux to Cloud Build; macOS stays self-hosted when pack-jump offline" \
-  "cloudbuild" "self-hosted" "false" "self-hosted" \
+assert_case "No CircleCI token routes Linux directly to self-hosted even if GCB is configured; macOS stays self-hosted" \
+  "self-hosted" "self-hosted" "false" "self-hosted" \
   CI_TEST_QUOTA_REMAINING_MIN=0 CI_TEST_PACK_JUMP_STATUS=offline \
   CI_TEST_CLOUDBUILD_AVAILABLE=true CI_TEST_CLOUDBUILD_USED_MIN=100
 
-assert_case "Cloud Build never serves Publish: GHA 0m + GCB plenty -> Publish stays self-hosted" \
-  "cloudbuild" "self-hosted" "false" "self-hosted" \
+assert_case "Publish stays self-hosted when GHA 0m" \
+  "self-hosted" "self-hosted" "false" "self-hosted" \
   CI_TEST_QUOTA_REMAINING_MIN=0 CI_TEST_PACK_JUMP_STATUS=online \
   CI_TEST_CLOUDBUILD_AVAILABLE=true CI_TEST_CLOUDBUILD_USED_MIN=0
 
@@ -290,14 +290,14 @@ OUT_DISPATCH="${TMP_DIR}/out_dispatch.txt"
 env -i PATH="$PATH" HOME="$HOME" GITHUB_OUTPUT="$OUT_DISPATCH" GITHUB_REPOSITORY="demo/app" GITHUB_REPOSITORY_OWNER="demo" \
   CI_TEST_QUOTA_REMAINING_MIN=0 CI_TEST_PACK_JUMP_STATUS=online \
   CI_TEST_CIRCLECI_AVAILABLE=true CI_TEST_CIRCLECI_USED_CREDITS=3600 bash "$ROUTE" >/dev/null 2>&1
-[ "$(grep '^linux_runs_on=' "$OUT_DISPATCH" | cut -d= -f2-)" = '["self-hosted","linux","x64","orange-sg-dispatch"]' ]
-[ "$(grep '^publish_runs_on=' "$OUT_DISPATCH" | cut -d= -f2-)" = '["self-hosted","linux","x64","orange-sg-dispatch"]' ]
+[ "$(grep '^linux_runs_on=' "$OUT_DISPATCH" | cut -d= -f2-)" = '["self-hosted","linux","x64","orange-dispatch"]' ]
+[ "$(grep '^publish_runs_on=' "$OUT_DISPATCH" | cut -d= -f2-)" = '["self-hosted","linux","x64","orange-dispatch"]' ]
 
 OUT_HEAVY="${TMP_DIR}/out_heavy.txt"
 env -i PATH="$PATH" HOME="$HOME" GITHUB_OUTPUT="$OUT_HEAVY" GITHUB_REPOSITORY="demo/app" GITHUB_REPOSITORY_OWNER="demo" \
   CI_TEST_QUOTA_REMAINING_MIN=0 CI_TEST_PACK_JUMP_STATUS=online bash "$ROUTE" >/dev/null 2>&1
-[ "$(grep '^linux_runs_on=' "$OUT_HEAVY" | cut -d= -f2-)" = '["self-hosted","linux","x64","orange-sg"]' ]
-[ "$(grep '^publish_runs_on=' "$OUT_HEAVY" | cut -d= -f2-)" = '["self-hosted","linux","x64","orange-sg-dispatch"]' ]
+[ "$(grep '^linux_runs_on=' "$OUT_HEAVY" | cut -d= -f2-)" = '["self-hosted","linux","x64","orange-linux"]' ]
+[ "$(grep '^publish_runs_on=' "$OUT_HEAVY" | cut -d= -f2-)" = '["self-hosted","linux","x64","orange-dispatch"]' ]
 echo "  PASS rust_runs_on, control-plane/heavy label isolation, and compatibility tests"
 
 echo "=== 4. dispatch-circleci.sh & dispatch-cloudbuild.sh payload tests ==="
@@ -511,10 +511,11 @@ MINTED="$(GCP_SA_KEY_JSON="$SA_JSON" python3 "${ROOT}/lib/cloudbuild-helper.py" 
 [ "$MINTED" = "mock-minted-token" ]
 echo "  PASS [E2E-1] RS256 SA key -> OAuth2 access token exchange"
 
-# 5b. Live HTTP paginated Cloud Build quota probe via route.sh (2m + 4m + 2m = 8m; old build excluded)
+# 5b. Live HTTP paginated Cloud Build quota probe via opt-in policy (2m + 4m + 2m = 8m; old build excluded)
 OUT_E2E_OK="${TMP_DIR}/e2e_route_ok.txt"
 env -i PATH="$PATH" HOME="$HOME" NO_PROXY="127.0.0.1,localhost,::1" \
   GITHUB_OUTPUT="$OUT_E2E_OK" GITHUB_REPOSITORY="demo/app" GITHUB_REPOSITORY_OWNER="demo" \
+  CI_POLICY_FILE="$SWAPPED_POLICY" \
   CI_TEST_QUOTA_REMAINING_MIN=0 CI_TEST_PACK_JUMP_STATUS=online \
   GCP_PROJECT_ID="demo-proj" GCP_REGION="asia-southeast1" GCP_SA_KEY_JSON="$SA_JSON" \
   CLOUDBUILD_API_URL="${MOCK_BASE}/v1" \
@@ -529,6 +530,7 @@ echo "  PASS [E2E-2] Paginated Cloud Build quota probe (used=8m, rem=2492m, old-
 OUT_E2E_403="${TMP_DIR}/e2e_route_403.txt"
 env -i PATH="$PATH" HOME="$HOME" NO_PROXY="127.0.0.1,localhost,::1" \
   GITHUB_OUTPUT="$OUT_E2E_403" GITHUB_REPOSITORY="demo/app" GITHUB_REPOSITORY_OWNER="demo" \
+  CI_POLICY_FILE="$SWAPPED_POLICY" \
   CI_TEST_QUOTA_REMAINING_MIN=0 CI_TEST_PACK_JUMP_STATUS=online \
   GCP_PROJECT_ID="demo-proj" GCP_REGION="asia-southeast1" GCP_ACCESS_TOKEN="bad-token" \
   CLOUDBUILD_API_URL="${MOCK_BASE}/v1" \
@@ -586,8 +588,8 @@ env -i PATH="$PATH" HOME="$HOME" NO_PROXY="127.0.0.1,localhost,::1" \
   bash "$ROUTE" >/dev/null 2>&1
 [ "$(grep '^quota_source=' "$OUT_E2E_LOCK" | cut -d= -f2-)" = "billing-lockout-detected" ]
 [ "$(grep '^quota_remaining_min=' "$OUT_E2E_LOCK" | cut -d= -f2-)" = "0" ]
-[ "$(grep '^linux_backend=' "$OUT_E2E_LOCK" | cut -d= -f2-)" = "cloudbuild" ]
+[ "$(grep '^linux_backend=' "$OUT_E2E_LOCK" | cut -d= -f2-)" = "self-hosted" ]
 [ "$(grep '^publish_backend=' "$OUT_E2E_LOCK" | cut -d= -f2-)" = "self-hosted" ]
-echo "  PASS [E2E-6] GitHub 'Actions budget' lockout annotation triggers billing-lockout-detected -> cloudbuild + self-hosted"
+echo "  PASS [E2E-6] GitHub 'Actions budget' lockout annotation triggers billing-lockout-detected -> self-hosted"
 
 echo "All ${PASS_CNT} routing cases + compat/payload + 6 mock-HTTP E2E tests PASSED!"
