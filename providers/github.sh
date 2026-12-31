@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Pluggable provider: github-hosted
-# Detects public-repo free bypass and private-repo monthly Actions quota via Billing API / audits.
+# Detects public-repo free bypass and private-repo monthly Actions quota via Billing API,
+# fast concurrent cross-repo audit (using GH_QUOTA_CHECK_TOKEN or GH_RUNNER_CHECK_TOKEN
+# fallback), single-repo audit, and account-wide billing lockout annotation detection.
 
 GH_QUOTA_SOURCE="unchecked"
 GH_QUOTA_USED_MIN=0
@@ -8,107 +10,14 @@ GH_QUOTA_REMAINING_MIN=0
 GH_QUOTA_DETAIL=""
 GH_REPO_IS_PUBLIC="false"
 
-_gh_audit_repo_month() {
-  local token="$1" repo="$2" check_lockout="$3"
-  local page=1 run_list="${TMP_DIR}/gh_run_ids.tsv" results_dir="${TMP_DIR}/gh_job_results"
-  : > "$run_list"
-  rm -rf "$results_dir"
-  mkdir -p "$results_dir"
-
-  while [ "$page" -le 5 ]; do
-    local runs_file="${TMP_DIR}/gh_runs_p${page}.json"
-    local code
-    code="$(gh_api_get "$token" "/repos/${repo}/actions/runs?created=%3E%3D${MONTH_START}&per_page=100&page=${page}" "$runs_file")"
-    [ "$code" != "200" ] && break
-    local run_count
-    run_count="$(jq -r '.workflow_runs | length' "$runs_file" 2>/dev/null || echo 0)"
-    [ "$run_count" -eq 0 ] && break
-    jq -r '.workflow_runs[]? | select(.status == "completed") | "\(.id)\t\(.conclusion // "")"' "$runs_file" >> "$run_list" 2>/dev/null || true
-    [ "$run_count" -lt 100 ] && break
-    page=$((page + 1))
-  done
-
-  if [ ! -s "$run_list" ]; then
-    printf '0 0\n'
-    return 0
-  fi
-
-  local active=0 fail_checked=0
-  while IFS=$'\t' read -r run_id run_conclusion; do
-    [ -n "$run_id" ] || continue
-    local do_lock=0
-    if [ "$check_lockout" = "1" ] && [ "$run_conclusion" = "failure" ] && [ "$fail_checked" -lt 5 ]; then
-      do_lock=1
-      fail_checked=$((fail_checked + 1))
-    fi
-    (
-      jobs_file="${results_dir}/jobs_${run_id}.json"
-      jcode="$(gh_api_get "$token" "/repos/${repo}/actions/runs/${run_id}/jobs?per_page=100" "$jobs_file")"
-      rmin=0
-      rlock=0
-      if [ "$jcode" = "200" ]; then
-        rmin="$(jq -r '
-          [
-            .jobs[]?
-            | select(.status == "completed")
-            | select(.started_at != null and .completed_at != null)
-            | select(((.labels // []) | map(ascii_downcase) | any(. == "self-hosted")) | not)
-            | ((.completed_at | fromdateiso8601) - (.started_at | fromdateiso8601)) as $sec
-            | select($sec > 0)
-            | (($sec + 59) / 60 | floor) as $raw_min
-            | ((.labels // []) | map(ascii_downcase)) as $lbls
-            | (
-                if ($lbls | any(startswith("macos"))) then 10
-                elif ($lbls | any(startswith("windows"))) then 2
-                elif ($lbls | any(. == "ubuntu-slim")) then 0.3334
-                else 1
-                end
-              ) as $mult
-            | ($raw_min * $mult)
-          ] | add // 0 | ceil
-        ' "$jobs_file" 2>/dev/null || echo 0)"
-        if [ "$do_lock" = "1" ]; then
-          while IFS= read -r job_id; do
-            [ -n "$job_id" ] || continue
-            ann_file="${results_dir}/ann_${job_id}.json"
-            acode="$(gh_api_get "$token" "/repos/${repo}/check-runs/${job_id}/annotations" "$ann_file")"
-            if [ "$acode" = "200" ] && jq -e '
-              any(.[]; ((.message // "") + " " + (.title // "")) | test("spending limit|actions budget|budget.*preventing|payments have failed|account.*billing|billing.*limit"; "i"))
-            ' "$ann_file" >/dev/null 2>&1; then
-              rlock=1
-              break
-            fi
-          done < <(jq -r '
-            .jobs[]?
-            | select(.conclusion == "failure")
-            | select(((.steps // []) | length) == 0)
-            | select(((.labels // []) | map(ascii_downcase) | any(. == "self-hosted")) | not)
-            | .id
-          ' "$jobs_file" 2>/dev/null || true)
-        fi
-      fi
-      printf '%s %s\n' "${rmin:-0}" "${rlock:-0}" > "${results_dir}/res_${run_id}.txt"
-    ) &
-    active=$((active + 1))
-    if [ "$active" -ge 8 ]; then
-      if wait -n 2>/dev/null; then
-        active=$((active - 1))
-      else
-        wait
-        active=0
-      fi
-    fi
-  done < "$run_list"
-  wait
-
-  local total_min=0 lockout=0 m l
-  for f in "${results_dir}"/res_*.txt; do
-    [ -f "$f" ] || continue
-    read -r m l < "$f"
-    total_min=$((total_min + m))
-    [ "$l" = "1" ] && lockout=1
-  done
-  printf '%s %s\n' "$total_min" "$lockout"
+_gh_run_audit_helper() {
+  local token="$1"
+  shift
+  GH_AUDIT_TOKEN="$token" python3 "${ROUTER_ROOT}/lib/github-audit.py" "$@" \
+    --api-base "${GITHUB_API_BASE}" \
+    --user-agent "${CI_ROUTER_UA}" \
+    --month-start "${MONTH_START}" \
+    --limit-min "${LIMIT_MIN}"
 }
 
 provider_probe_github_hosted() {
@@ -119,15 +28,16 @@ provider_probe_github_hosted() {
   GH_REPO_IS_PUBLIC="false"
 
   local billing_token="${GH_QUOTA_CHECK_TOKEN:-}"
+  local cross_repo_token="${GH_QUOTA_CHECK_TOKEN:-${GH_RUNNER_CHECK_TOKEN:-}}"
   local repo_token="${GITHUB_TOKEN:-}"
   local lockout_detected=0
 
   if [ "${CI_REPO_IS_PUBLIC:-}" = "true" ]; then
     GH_REPO_IS_PUBLIC="true"
-  elif [ -n "$REPO" ] && [ -n "${repo_token:-$billing_token}" ] && [ -z "${CI_TEST_QUOTA_REMAINING_MIN:-}" ]; then
+  elif [ -n "$REPO" ] && [ -n "${repo_token:-$cross_repo_token}" ] && [ -z "${CI_TEST_QUOTA_REMAINING_MIN:-}" ]; then
     local meta_file="${TMP_DIR}/gh_repo_meta.json"
     local rmcode
-    rmcode="$(gh_api_get "${repo_token:-$billing_token}" "/repos/${REPO}" "$meta_file")"
+    rmcode="$(gh_api_get "${repo_token:-$cross_repo_token}" "/repos/${REPO}" "$meta_file")"
     if [ "$rmcode" = "200" ] && [ "$(jq -r '.private // true' "$meta_file" 2>/dev/null)" = "false" ]; then
       GH_REPO_IS_PUBLIC="true"
     fi
@@ -141,6 +51,7 @@ provider_probe_github_hosted() {
     return 0
   fi
 
+  # 1. Preferred: GitHub Enhanced Billing Usage API (requires GH_QUOTA_CHECK_TOKEN with Account Plan: Read).
   if [ -n "$billing_token" ] && [ -n "$OWNER" ]; then
     local usage_file="${TMP_DIR}/gh_billing_usage.json"
     local ucode
@@ -220,37 +131,58 @@ provider_probe_github_hosted() {
         if [ "$overage" = "1" ] && [ "$GH_QUOTA_USED_MIN" -lt "$LIMIT_MIN" ]; then
           GH_QUOTA_USED_MIN="$LIMIT_MIN"
         fi
-      else
-        local repos_file="${TMP_DIR}/gh_priv_repos.json"
-        local rcode
-        rcode="$(gh_api_get "$billing_token" "/user/repos?visibility=private&affiliation=owner&per_page=100" "$repos_file")"
-        if [ "$rcode" = "200" ] && jq -e 'type == "array"' "$repos_file" >/dev/null 2>&1; then
-          local sum_min=0 full_name check_lock r_min r_lock
-          while IFS= read -r full_name; do
-            [ -n "$full_name" ] || continue
-            check_lock=0
-            [ "$full_name" = "$REPO" ] && check_lock=1
-            read -r r_min r_lock < <(_gh_audit_repo_month "$billing_token" "$full_name" "$check_lock")
-            sum_min=$((sum_min + r_min))
-            [ "$r_lock" = "1" ] && lockout_detected=1
-          done < <(jq -r '.[] | select(.archived == false) | .full_name' "$repos_file")
-          GH_QUOTA_SOURCE="cross-repo-audit"
-          GH_QUOTA_USED_MIN="$sum_min"
-        fi
       fi
     fi
   fi
 
+  # 2. Account-wide cross-repo audit: uses GH_QUOTA_CHECK_TOKEN or GH_RUNNER_CHECK_TOKEN
+  #    (`repo` scope PAT) with keep-alive concurrency & early short-circuiting so private repos
+  #    without a dedicated Billing PAT still aggregate all owned private repos' monthly minutes
+  #    AND detect account-wide billing lockouts in seconds.
+  if [ -z "$GH_QUOTA_SOURCE" ] && [ -n "$cross_repo_token" ] && [ "$GH_REPO_IS_PUBLIC" != "true" ]; then
+    local cross_out cross_min cross_lock cross_cnt
+    if cross_out="$(_gh_run_audit_helper "$cross_repo_token" cross-repo --repo "$REPO" --owner "$OWNER" 2>/dev/null)"; then
+      read -r cross_min cross_lock cross_cnt <<< "$cross_out"
+      GH_QUOTA_SOURCE="cross-repo-audit"
+      GH_QUOTA_USED_MIN="${cross_min:-0}"
+      if [ "${cross_cnt:-0}" -gt 1 ]; then
+        GH_QUOTA_DETAIL=" (${cross_cnt} private repos)"
+      fi
+      [ "${cross_lock:-0}" = "1" ] && lockout_detected=1
+    fi
+  fi
+
+  # 3. Single-repo fallback (zero-PAT or single-repo scoped token) + optional CI_QUOTA_OTHER_REPOS_MIN offset.
   if [ -z "$GH_QUOTA_SOURCE" ]; then
-    if [ -n "$repo_token" ] && [ -n "$REPO" ]; then
-      local r_min r_lock
-      read -r r_min r_lock < <(_gh_audit_repo_month "$repo_token" "$REPO" 1)
-      GH_QUOTA_USED_MIN=$((r_min + OTHER_REPOS_OFFSET))
-      lockout_detected="$r_lock"
+    local fallback_token="${repo_token:-$cross_repo_token}"
+    if [ -n "$fallback_token" ] && [ -n "$REPO" ]; then
+      local single_out r_min r_lock
+      if single_out="$(_gh_run_audit_helper "$fallback_token" single-repo --repo "$REPO" 2>/dev/null)"; then
+        read -r r_min r_lock <<< "$single_out"
+      else
+        r_min=0
+        r_lock=0
+      fi
+      GH_QUOTA_USED_MIN=$((${r_min:-0} + OTHER_REPOS_OFFSET))
+      lockout_detected="${r_lock:-0}"
       GH_QUOTA_SOURCE="repo-audit"
     else
       GH_QUOTA_USED_MIN="${OTHER_REPOS_OFFSET}"
       GH_QUOTA_SOURCE="no-token-fallback"
+    fi
+  fi
+
+  # 4. Billing-API lag safety net: even if Billing API still reports remaining minutes, check the
+  #    current repo's latest failed runs for real-time budget lockout annotations.
+  if [ "$lockout_detected" != "1" ] && [ "$GH_REPO_IS_PUBLIC" != "true" ] && [ -n "$REPO" ]; then
+    if [ "$GH_QUOTA_SOURCE" = "billing-api" ] || [ "$GH_QUOTA_SOURCE" = "billing-api-summary" ]; then
+      local est_rem=$((LIMIT_MIN - GH_QUOTA_USED_MIN))
+      local lock_token="${repo_token:-$cross_repo_token}"
+      if [ "$est_rem" -ge "$RESERVE_LINUX_MIN" ] && [ -n "$lock_token" ]; then
+        local lock_flag
+        lock_flag="$(_gh_run_audit_helper "$lock_token" check-lockout --repo "$REPO" 2>/dev/null || echo 0)"
+        [ "$lock_flag" = "1" ] && lockout_detected=1
+      fi
     fi
   fi
 

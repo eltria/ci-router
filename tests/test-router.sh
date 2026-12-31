@@ -26,7 +26,7 @@ bash -n "${ROOT}/lib/common.sh" \
   "${ROOT}/scripts/dispatch-circleci.sh" \
   "${ROOT}/scripts/dispatch-cloudbuild.sh" \
   "${ROOT}/templates/setup-gcp-wif.sh"
-python3 -m py_compile "${ROOT}/lib/parse-policy.py" "${ROOT}/lib/cloudbuild-helper.py"
+python3 -m py_compile "${ROOT}/lib/parse-policy.py" "${ROOT}/lib/cloudbuild-helper.py" "${ROOT}/lib/github-audit.py"
 python3 "${ROOT}/lib/parse-policy.py" "${ROOT}/policy.toml" >/dev/null
 
 python3 - "${ROOT}/lib/parse-policy.py" "${ROOT}/policy.toml" <<'PY'
@@ -407,9 +407,140 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, {"name": "demo-proj_cloudbuild"})
             return self._send(404, {"error": {"code": 404}})
 
-        # Mock GitHub Actions API for budget lockout detection E2E
-        if parsed.path == "/repos/demo/app":
+        # Mock GitHub Actions API for budget lockout & cross-repo account quota E2E
+        if parsed.path in ("/repos/demo/app", "/repos/demo/clean-app", "/repos/demo/billing-lag"):
             return self._send(200, {"private": True})
+
+        if parsed.path == "/user/repos":
+            if auth == "Bearer scoped-token":
+                return self._send(403, {"message": "Resource not accessible by personal access token"})
+            if auth == "Bearer cross-quota-token":
+                return self._send(200, [
+                    {"full_name": "demo/clean-app", "private": True, "archived": False, "owner": {"login": "demo"}},
+                    {"full_name": "demo/other-heavy", "private": True, "archived": False, "owner": {"login": "demo"}},
+                    {"full_name": "demo/archived-old", "private": True, "archived": True, "owner": {"login": "demo"}},
+                ])
+            if auth == "Bearer cross-lockout-token":
+                return self._send(200, [
+                    {"full_name": "demo/clean-app", "private": True, "archived": False, "owner": {"login": "demo"}},
+                    {"full_name": "demo/other-locked", "private": True, "archived": False, "owner": {"login": "demo"}},
+                ])
+            return self._send(200, [])
+
+        if parsed.path == "/users/demo/settings/billing/usage":
+            if auth == "Bearer billing-lag-token":
+                # Billing API lags behind real-time lockout (reports only $7.20 / 1200m used)
+                return self._send(200, {
+                    "usageItems": [
+                        {"product": "Actions", "unitType": "Minutes", "repositoryName": "billing-lag", "grossAmount": 7.20, "netAmount": 0.0}
+                    ]
+                })
+            return self._send(404, {"message": "Not Found"})
+
+        if parsed.path == "/users/demo/repos":
+            return self._send(200, [])
+
+        if parsed.path == "/repos/demo/clean-app/actions/runs":
+            return self._send(200, {
+                "workflow_runs": [
+                    {"id": 9201, "status": "completed", "conclusion": "success"}
+                ]
+            })
+        if parsed.path == "/repos/demo/clean-app/actions/runs/9201/jobs":
+            return self._send(200, {
+                "jobs": [
+                    {
+                        "id": 9211,
+                        "status": "completed",
+                        "conclusion": "success",
+                        "started_at": f"{month}-27T10:00:00Z",
+                        "completed_at": f"{month}-27T10:02:00Z",
+                        "labels": ["ubuntu-latest"],
+                        "steps": [{"name": "Run tests"}],
+                    }
+                ]
+            })
+
+        if parsed.path == "/repos/demo/other-heavy/actions/runs":
+            return self._send(200, {
+                "workflow_runs": [
+                    {"id": 9301, "status": "completed", "conclusion": "success"}
+                ]
+            })
+        if parsed.path == "/repos/demo/other-heavy/actions/runs/9301/jobs":
+            # 198m * 10 (macos-15 multiplier) = 1980 Linux-equivalent minutes
+            return self._send(200, {
+                "jobs": [
+                    {
+                        "id": 9311,
+                        "status": "completed",
+                        "conclusion": "success",
+                        "started_at": f"{month}-27T01:00:00Z",
+                        "completed_at": f"{month}-27T04:18:00Z",
+                        "labels": ["macos-15"],
+                        "steps": [{"name": "Build"}],
+                    }
+                ]
+            })
+
+        if parsed.path == "/repos/demo/other-locked/actions/runs":
+            return self._send(200, {
+                "workflow_runs": [
+                    {"id": 9401, "status": "completed", "conclusion": "failure"}
+                ]
+            })
+        if parsed.path == "/repos/demo/other-locked/actions/runs/9401/jobs":
+            return self._send(200, {
+                "jobs": [
+                    {
+                        "id": 9411,
+                        "status": "completed",
+                        "conclusion": "failure",
+                        "started_at": f"{month}-27T12:00:00Z",
+                        "completed_at": f"{month}-27T12:00:00Z",
+                        "labels": ["ubuntu-latest"],
+                        "steps": [],
+                    }
+                ]
+            })
+        if parsed.path == "/repos/demo/other-locked/check-runs/9411/annotations":
+            return self._send(200, [
+                {
+                    "annotation_level": "failure",
+                    "title": "",
+                    "message": "The job was not started because an Actions budget is preventing further use.",
+                }
+            ])
+
+        if parsed.path == "/repos/demo/billing-lag/actions/runs":
+            return self._send(200, {
+                "workflow_runs": [
+                    {"id": 9501, "status": "completed", "conclusion": "failure"}
+                ]
+            })
+        if parsed.path == "/repos/demo/billing-lag/actions/runs/9501/jobs":
+            return self._send(200, {
+                "jobs": [
+                    {
+                        "id": 9511,
+                        "status": "completed",
+                        "conclusion": "failure",
+                        "started_at": f"{month}-27T13:00:00Z",
+                        "completed_at": f"{month}-27T13:00:00Z",
+                        "labels": ["ubuntu-latest"],
+                        "steps": [],
+                    }
+                ]
+            })
+        if parsed.path == "/repos/demo/billing-lag/check-runs/9511/annotations":
+            return self._send(200, [
+                {
+                    "annotation_level": "failure",
+                    "title": "",
+                    "message": "The job was not started because an Actions budget is preventing further use.",
+                }
+            ])
+
         if parsed.path == "/repos/demo/app/actions/runs":
             return self._send(200, {
                 "workflow_runs": [
@@ -592,4 +723,65 @@ env -i PATH="$PATH" HOME="$HOME" NO_PROXY="127.0.0.1,localhost,::1" \
 [ "$(grep '^publish_backend=' "$OUT_E2E_LOCK" | cut -d= -f2-)" = "self-hosted" ]
 echo "  PASS [E2E-6] GitHub 'Actions budget' lockout annotation triggers billing-lockout-detected -> self-hosted"
 
-echo "All ${PASS_CNT} routing cases + compat/payload + 6 mock-HTTP E2E tests PASSED!"
+# 5g. Regression: GH_RUNNER_CHECK_TOKEN fallback runs cross-repo-audit across all owned private repos
+#     (demo/clean-app=2m + demo/other-heavy=1980m -> 1982/2000m, rem=18m < 40m reserve -> CircleCI!)
+OUT_E2E_CROSS="${TMP_DIR}/e2e_gh_cross_repo.txt"
+env -i PATH="$PATH" HOME="$HOME" NO_PROXY="127.0.0.1,localhost,::1" \
+  GITHUB_OUTPUT="$OUT_E2E_CROSS" GITHUB_REPOSITORY="demo/clean-app" GITHUB_REPOSITORY_OWNER="demo" \
+  GITHUB_TOKEN="mock-gh-token" GH_RUNNER_CHECK_TOKEN="cross-quota-token" GITHUB_API_URL="${MOCK_BASE}" \
+  CI_TEST_PACK_JUMP_STATUS=offline \
+  CI_TEST_CIRCLECI_AVAILABLE=true CI_TEST_CIRCLECI_USED_CREDITS=3600 \
+  bash "$ROUTE" >/dev/null 2>&1
+[ "$(grep '^quota_source=' "$OUT_E2E_CROSS" | cut -d= -f2-)" = "cross-repo-audit" ]
+[ "$(grep '^quota_used_min=' "$OUT_E2E_CROSS" | cut -d= -f2-)" = "1982" ]
+[ "$(grep '^quota_remaining_min=' "$OUT_E2E_CROSS" | cut -d= -f2-)" = "18" ]
+[ "$(grep '^linux_backend=' "$OUT_E2E_CROSS" | cut -d= -f2-)" = "circleci" ]
+[ "$(grep '^publish_backend=' "$OUT_E2E_CROSS" | cut -d= -f2-)" = "self-hosted" ]
+echo "  PASS [E2E-7] GH_RUNNER_CHECK_TOKEN fallback aggregates cross-repo minutes (1982/2000m) -> circleci"
+
+# 5h. Regression: Account-wide billing lockout on sibling private repo (demo/other-locked) immediately
+#     protects demo/clean-app (which has 0 failures of its own!) on its very first run.
+OUT_E2E_XLOCK="${TMP_DIR}/e2e_gh_cross_lockout.txt"
+env -i PATH="$PATH" HOME="$HOME" NO_PROXY="127.0.0.1,localhost,::1" \
+  GITHUB_OUTPUT="$OUT_E2E_XLOCK" GITHUB_REPOSITORY="demo/clean-app" GITHUB_REPOSITORY_OWNER="demo" \
+  GITHUB_TOKEN="mock-gh-token" GH_RUNNER_CHECK_TOKEN="cross-lockout-token" GITHUB_API_URL="${MOCK_BASE}" \
+  CI_TEST_PACK_JUMP_STATUS=offline \
+  CI_TEST_CIRCLECI_AVAILABLE=true CI_TEST_CIRCLECI_USED_CREDITS=3600 \
+  bash "$ROUTE" >/dev/null 2>&1
+[ "$(grep '^quota_source=' "$OUT_E2E_XLOCK" | cut -d= -f2-)" = "billing-lockout-detected" ]
+[ "$(grep '^quota_remaining_min=' "$OUT_E2E_XLOCK" | cut -d= -f2-)" = "0" ]
+[ "$(grep '^linux_backend=' "$OUT_E2E_XLOCK" | cut -d= -f2-)" = "circleci" ]
+[ "$(grep '^publish_backend=' "$OUT_E2E_XLOCK" | cut -d= -f2-)" = "self-hosted" ]
+echo "  PASS [E2E-8] Account-wide lockout on sibling private repo protects clean repo -> circleci"
+
+# 5i. Regression: Billing-API lag safety net — Billing API still reports 1200/2000m, yet current repo
+#     already hit an Actions budget lockout annotation -> overrides to billing-lockout-detected.
+OUT_E2E_BLAG="${TMP_DIR}/e2e_gh_billing_lag.txt"
+env -i PATH="$PATH" HOME="$HOME" NO_PROXY="127.0.0.1,localhost,::1" \
+  GITHUB_OUTPUT="$OUT_E2E_BLAG" GITHUB_REPOSITORY="demo/billing-lag" GITHUB_REPOSITORY_OWNER="demo" \
+  GITHUB_TOKEN="mock-gh-token" GH_QUOTA_CHECK_TOKEN="billing-lag-token" GITHUB_API_URL="${MOCK_BASE}" \
+  CI_TEST_PACK_JUMP_STATUS=offline \
+  CI_TEST_CIRCLECI_AVAILABLE=true CI_TEST_CIRCLECI_USED_CREDITS=3600 \
+  bash "$ROUTE" >/dev/null 2>&1
+[ "$(grep '^quota_source=' "$OUT_E2E_BLAG" | cut -d= -f2-)" = "billing-lockout-detected" ]
+[ "$(grep '^quota_remaining_min=' "$OUT_E2E_BLAG" | cut -d= -f2-)" = "0" ]
+[ "$(grep '^linux_backend=' "$OUT_E2E_BLAG" | cut -d= -f2-)" = "circleci" ]
+echo "  PASS [E2E-9] Billing-API lag safety net catches repo lockout annotation -> circleci"
+
+# 5j. Adversarial: Single-repo scoped GH_RUNNER_CHECK_TOKEN (HTTP 403 on /user/repos) falls back
+#     cleanly to repo-audit + CI_QUOTA_OTHER_REPOS_MIN without crashing.
+OUT_E2E_SCOPED="${TMP_DIR}/e2e_gh_scoped_fallback.txt"
+env -i PATH="$PATH" HOME="$HOME" NO_PROXY="127.0.0.1,localhost,::1" \
+  GITHUB_OUTPUT="$OUT_E2E_SCOPED" GITHUB_REPOSITORY="demo/clean-app" GITHUB_REPOSITORY_OWNER="demo" \
+  GITHUB_TOKEN="mock-gh-token" GH_RUNNER_CHECK_TOKEN="scoped-token" GITHUB_API_URL="${MOCK_BASE}" \
+  CI_QUOTA_OTHER_REPOS_MIN="1970" \
+  CI_TEST_PACK_JUMP_STATUS=offline \
+  CI_TEST_CIRCLECI_AVAILABLE=true CI_TEST_CIRCLECI_USED_CREDITS=3600 \
+  bash "$ROUTE" >/dev/null 2>&1
+[ "$(grep '^quota_source=' "$OUT_E2E_SCOPED" | cut -d= -f2-)" = "repo-audit" ]
+[ "$(grep '^quota_used_min=' "$OUT_E2E_SCOPED" | cut -d= -f2-)" = "1972" ]
+[ "$(grep '^quota_remaining_min=' "$OUT_E2E_SCOPED" | cut -d= -f2-)" = "28" ]
+[ "$(grep '^linux_backend=' "$OUT_E2E_SCOPED" | cut -d= -f2-)" = "circleci" ]
+echo "  PASS [E2E-10] Adversarial HTTP 403 on /user/repos falls back cleanly to repo-audit + offset"
+
+echo "All ${PASS_CNT} routing cases + compat/payload + 10 mock-HTTP E2E tests PASSED!"

@@ -39,7 +39,7 @@ inputs:
     required: false
     default: ""
   runner-check-token:
-    description: "Optional token with repo/administration:read to probe self-hosted runner health"
+    description: "Optional token with repo/administration:read to probe self-hosted runner health and cross-repo private Actions quota when quota-check-token is unset"
     required: false
     default: ""
   circleci-token:
